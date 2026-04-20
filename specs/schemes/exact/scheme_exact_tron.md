@@ -47,7 +47,7 @@ Identical structure to [`scheme_exact_evm.md`](./scheme_exact_evm.md) `eip3009`.
     "scheme": "exact",
     "network": "tron:nile",
     "amount": "100000",
-    "asset": "T...<BofAI x402 test USD on Nile>",
+    "asset": "T...",
     "payTo": "TYukBQZ2XXCehNLMRhRx6A4XKXD7cT6bnX",
     "maxTimeoutSeconds": 3600,
     "extra": {
@@ -151,7 +151,7 @@ Identical structure to [`scheme_exact_evm.md`](./scheme_exact_evm.md) `permit2`.
         "amount": "100000"
       },
       "from": "0x...",
-      "spender": "0x...<TRON x402ExactPermit2Proxy, hex>",
+      "spender": "0x...",
       "nonce": "<bitmap nonce>",
       "deadline": "1713003600",
       "witness": {
@@ -237,10 +237,10 @@ A TRON port of the EVM reference `x402ExactPermit2Proxy` (see [`scheme_exact_evm
 
 | Network | `x402ExactPermit2Proxy` |
 |---|---|
-| Mainnet | `<to be added before PR1 merge>` |
-| Nile | `<to be added before PR1 merge>` |
+| Mainnet | TBD |
+| Nile | TBD |
 
-BofAI/SUN.io will deploy and TronScan-verify this contract on Nile (and optionally Mainnet) before PR1 merges.
+BofAI/SUN.io will deploy and TronScan-verify this contract on Nile (and optionally Mainnet) before PR1 merges; addresses will be filled via a follow-up commit to this branch.
 
 ### Supported Tokens
 
@@ -255,9 +255,9 @@ BofAI/SUN.io will deploy and TronScan-verify this contract on Nile (and optional
 
 | Token | Mainnet | Nile |
 |---|---|---|
-| x402 Test USD (BofAI reference) | `<to be added before PR1 merge>` | `<to be added before PR1 merge>` |
+| x402 Test USD (BofAI reference) | TBD | TBD |
 
-BofAI will deploy and TronScan-verify the reference ERC-3009-compatible TRC-20 on Nile before PR1 merges.
+BofAI will deploy and TronScan-verify the reference ERC-3009-compatible TRC-20 on Nile before PR1 merges; addresses will be filled via a follow-up commit to this branch.
 
 ### Chain IDs
 
