@@ -5,7 +5,7 @@ Fetch-based client that pays for a single request to an [auth-capture](../../../
 ## Prerequisites
 
 - Node.js v20+, pnpm v10
-- A running auth-capture server to pay against (the server/facilitator SDK lands separately; point `RESOURCE_SERVER_URL` at any auth-capture endpoint)
+- A running [auth-capture server](../../servers/auth-capture)
 - A funded EVM key holding the requested asset (USDC on Base Sepolia by default)
 
 ## Setup

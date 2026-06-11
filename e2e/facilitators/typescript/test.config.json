@@ -17,7 +17,8 @@
   "schemes": [
     "exact",
     "upto",
-    "batch-settlement"
+    "batch-settlement",
+    "auth-capture"
   ],
   "extensions": [
     "bazaar",
@@ -49,7 +50,8 @@
       "HEDERA_NETWORK",
       "HEDERA_NODE_URL",
       "STELLAR_NETWORK",
-      "EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY"
+      "EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY",
+      "EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER"
     ]
   }
 }

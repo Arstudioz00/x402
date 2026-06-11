@@ -4,6 +4,7 @@ import { x402ResourceServer, HTTPFacilitatorClient } from "@x402/core/server";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { UptoEvmScheme } from "@x402/evm/upto/server";
 import { BatchSettlementEvmScheme } from "@x402/evm/batch-settlement/server";
+import { AuthCaptureEvmScheme } from "@x402/evm/auth-capture/server";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { ExactAptosScheme } from "@x402/aptos/exact/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
@@ -90,6 +91,16 @@ server.register(
     ...(receiverAuthorizerSigner ? { receiverAuthorizerSigner } : {}),
   }),
 );
+server.register("eip155:*", new AuthCaptureEvmScheme());
+
+// captureAuthorizer for the auth-capture scheme. Address allowed to call
+// authorize/capture/void/refund/charge on AuthCaptureEscrow: either the
+// facilitator's submitter EOA, or a smart contract that ultimately calls
+// escrow as msg.sender (e.g., a refund-arbiter). Optional — when unset,
+// auth-capture routes are skipped.
+const EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER = process.env.EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER as
+  | `0x${string}`
+  | undefined;
 server.register("solana:*", new ExactSvmScheme());
 if (APTOS_PAYEE_ADDRESS) {
   server.register("aptos:*", new ExactAptosScheme());
@@ -233,6 +244,46 @@ paymentMiddleware(
         ...declareErc20ApprovalGasSponsoringExtension(),
       },
     },
+    ...(EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER
+      ? {
+        "GET /auth-capture/evm/eip3009": {
+          accepts: {
+            payTo: EVM_PAYEE_ADDRESS,
+            scheme: "auth-capture",
+            price: "$0.001",
+            network: EVM_NETWORK,
+            extra: {
+              captureAuthorizer: EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER,
+              captureDeadlineSeconds: 3600,
+              refundDeadlineSeconds: 7200,
+              feeRecipient: EVM_PAYEE_ADDRESS,
+              minFeeBps: 0,
+              maxFeeBps: 100,
+              assetTransferMethod: "eip3009",
+              autoCapture: true,
+            },
+          },
+        },
+        "GET /auth-capture/evm/permit2": {
+          accepts: {
+            payTo: EVM_PAYEE_ADDRESS,
+            scheme: "auth-capture",
+            price: "$0.001",
+            network: EVM_NETWORK,
+            extra: {
+              captureAuthorizer: EVM_AUTH_CAPTURE_CAPTURE_AUTHORIZER,
+              captureDeadlineSeconds: 3600,
+              refundDeadlineSeconds: 7200,
+              feeRecipient: EVM_PAYEE_ADDRESS,
+              minFeeBps: 0,
+              maxFeeBps: 100,
+              assetTransferMethod: "permit2",
+              autoCapture: true,
+            },
+          },
+        },
+      }
+      : {}),
     "GET /exact/evm/eip3009": {
       accepts: {
         payTo: EVM_PAYEE_ADDRESS,
@@ -548,6 +599,22 @@ app.get("/batch-settlement/evm/permit2-erc20ApprovalGasSponsoring", async () => 
     message: "Batch-settlement Permit2 ERC-20 approval endpoint accessed successfully",
     timestamp: new Date().toISOString(),
     method: "batch-settlement-permit2-erc20-approval",
+  };
+});
+
+app.get("/auth-capture/evm/eip3009", async () => {
+  return {
+    message: "auth-capture EIP-3009 endpoint accessed successfully",
+    timestamp: new Date().toISOString(),
+    method: "auth-capture-eip3009",
+  };
+});
+
+app.get("/auth-capture/evm/permit2", async () => {
+  return {
+    message: "auth-capture Permit2 endpoint accessed successfully",
+    timestamp: new Date().toISOString(),
+    method: "auth-capture-permit2",
   };
 });
 

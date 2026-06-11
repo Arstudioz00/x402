@@ -1,7 +1,7 @@
 import { TestScenario, endpointPaymentScheme } from '../types';
 
 /** x402 payment scheme for filtering (non-EVM counts as exact). */
-export type PaymentSchemeKind = 'exact' | 'upto' | 'batch-settlement';
+export type PaymentSchemeKind = 'exact' | 'upto' | 'batch-settlement' | 'auth-capture';
 
 /**
  * Classify a scenario's payment scheme for filtering (`endpoint.scheme`, default `exact` on EVM).

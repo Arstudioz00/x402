@@ -131,6 +131,67 @@ export async function signERC3009(
 }
 
 /**
+ * Verify an ERC-3009 `ReceiveWithAuthorization` signature against the supplied
+ * authorization fields. Mirrors `signERC3009`: the EIP-712 domain is bound to
+ * the **token contract**, with `name`/`version` from `extra`. Wraps errors
+ * (smart-wallet `isValidSignature` reverts, EIP-6492 issues) and returns false
+ * rather than throwing.
+ *
+ * @param signer - Facilitator-side verifier with `verifyTypedData`.
+ * @param signer.verifyTypedData - Method that recovers and validates the typed-data signature.
+ * @param authorization - The ERC-3009 authorization to verify.
+ * @param signature - The signature blob from the payer.
+ * @param extra - Carries the token EIP-712 domain `name`, `version`, and the chain id.
+ * @param tokenAddress - Address of the token contract (verifyingContract in the domain).
+ * @returns True if the signature recovers to `authorization.from`; false on any error.
+ */
+export async function verifyERC3009Signature(
+  signer: {
+    verifyTypedData: (_args: {
+      address: `0x${string}`;
+      domain: Record<string, unknown>;
+      types: Record<string, unknown>;
+      primaryType: string;
+      message: Record<string, unknown>;
+      signature: `0x${string}`;
+    }) => Promise<boolean>;
+  },
+  authorization: Eip3009Payload["authorization"],
+  signature: `0x${string}`,
+  extra: AuthCaptureExtra & { chainId: number },
+  tokenAddress: `0x${string}`,
+): Promise<boolean> {
+  const domain = {
+    name: extra.name,
+    version: extra.version,
+    chainId: extra.chainId,
+    verifyingContract: getAddress(tokenAddress),
+  };
+
+  const message = {
+    from: getAddress(authorization.from),
+    to: getAddress(authorization.to),
+    value: BigInt(authorization.value),
+    validAfter: BigInt(authorization.validAfter),
+    validBefore: BigInt(authorization.validBefore),
+    nonce: authorization.nonce,
+  };
+
+  try {
+    return await signer.verifyTypedData({
+      address: getAddress(authorization.from),
+      domain,
+      types: RECEIVE_AUTHORIZATION_TYPES,
+      primaryType: "ReceiveWithAuthorization",
+      message,
+      signature,
+    });
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Sign a Permit2 `PermitTransferFrom` over the supplied permit fields. Domain
  * is bound to the canonical Permit2 contract. No witness struct is needed —
  * the deterministic nonce (the payer-agnostic PaymentInfo hash, packed into
@@ -169,6 +230,63 @@ export async function signPermit2(
     primaryType: "PermitTransferFrom",
     message,
   });
+}
+
+/**
+ * Verify a Permit2 `PermitTransferFrom` signature against the supplied permit
+ * fields. Mirrors `signPermit2`: domain bound to the canonical Permit2
+ * contract. Wraps errors and returns false rather than throwing.
+ *
+ * @param signer - Facilitator-side verifier with `verifyTypedData`.
+ * @param signer.verifyTypedData - Method that recovers and validates the typed-data signature.
+ * @param permit - The Permit2 PermitTransferFrom message to verify.
+ * @param signature - The signature blob from the payer.
+ * @param chainId - EVM chain id (chainId in the Permit2 domain).
+ * @returns True if the signature recovers to `permit.from`; false on any error.
+ */
+export async function verifyPermit2Signature(
+  signer: {
+    verifyTypedData: (_args: {
+      address: `0x${string}`;
+      domain: Record<string, unknown>;
+      types: Record<string, unknown>;
+      primaryType: string;
+      message: Record<string, unknown>;
+      signature: `0x${string}`;
+    }) => Promise<boolean>;
+  },
+  permit: Permit2Payload["permit2Authorization"],
+  signature: `0x${string}`,
+  chainId: number,
+): Promise<boolean> {
+  const domain = {
+    name: "Permit2",
+    chainId,
+    verifyingContract: PERMIT2_ADDRESS,
+  };
+
+  const message = {
+    permitted: {
+      token: getAddress(permit.permitted.token),
+      amount: BigInt(permit.permitted.amount),
+    },
+    spender: getAddress(permit.spender),
+    nonce: BigInt(permit.nonce),
+    deadline: BigInt(permit.deadline),
+  };
+
+  try {
+    return await signer.verifyTypedData({
+      address: getAddress(permit.from),
+      domain,
+      types: PERMIT2_TRANSFER_FROM_TYPES,
+      primaryType: "PermitTransferFrom",
+      message,
+      signature,
+    });
+  } catch {
+    return false;
+  }
 }
 
 /**
