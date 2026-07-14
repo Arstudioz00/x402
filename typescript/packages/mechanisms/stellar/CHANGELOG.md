@@ -1,5 +1,36 @@
 # @x402/stellar Changelog
 
+## 2.18.0
+
+### Minor Changes
+
+- Updated dependencies [a3ad102](https://github.com/x402-foundation/x402/commit/a3ad102)
+  - @x402/core@2.18.0
+
+## 2.17.0
+
+### Minor Changes
+
+- [be91f31](https://github.com/x402-foundation/x402/commit/be91f31): Upgraded Stellar SDK to v16 and preserved extra signer handling when rebuilding settlement transactions. ([#2662](https://github.com/x402-foundation/x402/pull/2662)) - Thanks [@skyc1e](https://github.com/skyc1e)!
+- Updated dependencies [266b19d](https://github.com/x402-foundation/x402/commit/266b19d)
+  - @x402/core@2.17.0
+
+## 2.16.0
+
+### Minor Changes
+
+- Updated dependencies [59ac597](https://github.com/x402-foundation/x402/commit/59ac597)
+  - @x402/core@2.16.0
+
+## 2.15.0
+
+### Minor Changes
+
+- Updated dependencies [bfa580e](https://github.com/x402-foundation/x402/commit/bfa580e)
+- Updated dependencies [3a60816](https://github.com/x402-foundation/x402/commit/3a60816)
+- Updated dependencies [7539e93](https://github.com/x402-foundation/x402/commit/7539e93)
+  - @x402/core@2.15.0
+
 ## 2.14.0
 
 ### Minor Changes

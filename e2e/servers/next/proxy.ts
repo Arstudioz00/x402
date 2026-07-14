@@ -7,8 +7,13 @@ import { privateKeyToAccount } from "viem/accounts";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { ExactAptosScheme } from "@x402/aptos/exact/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
+import { KEETA_TESTNET_CAIP2 } from "@x402/keeta";
+import { ExactKeetaScheme } from "@x402/keeta/exact/server";
+import { ExactNearScheme } from "@x402/near/exact/server";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
+import { ExactTvmScheme } from "@x402/tvm/exact/server";
 import { ExactAvmScheme } from "@x402/avm/exact/server";
+import { ExactConcordiumScheme } from "@x402/concordium/exact/server";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import {
   declareEip2612GasSponsoringExtension,
@@ -20,17 +25,30 @@ export const SVM_PAYEE_ADDRESS = process.env.SVM_PAYEE_ADDRESS as string;
 export const AVM_PAYEE_ADDRESS = process.env.AVM_PAYEE_ADDRESS as string;
 export const APTOS_PAYEE_ADDRESS = process.env.APTOS_PAYEE_ADDRESS as string;
 export const HEDERA_PAYEE_ADDRESS = process.env.HEDERA_PAYEE_ADDRESS as string | undefined;
+export const KEETA_PAYEE_ADDRESS = process.env.KEETA_PAYEE_ADDRESS as string | undefined;
 export const STELLAR_PAYEE_ADDRESS = process.env.STELLAR_PAYEE_ADDRESS as string | undefined;
+export const TVM_PAYEE_ADDRESS = process.env.TVM_PAYEE_ADDRESS as string | undefined;
 export const EVM_NETWORK = (process.env.EVM_NETWORK || "eip155:84532") as `${string}:${string}`;
 export const SVM_NETWORK = (process.env.SVM_NETWORK ||
   "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1") as `${string}:${string}`;
-export const AVM_NETWORK = (process.env.AVM_NETWORK || "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=") as `${string}:${string}`;
+export const AVM_NETWORK = (process.env.AVM_NETWORK ||
+  "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=") as `${string}:${string}`;
 export const APTOS_NETWORK = (process.env.APTOS_NETWORK || "aptos:2") as `${string}:${string}`;
-export const HEDERA_NETWORK = (process.env.HEDERA_NETWORK || "hedera:testnet") as `${string}:${string}`;
+export const HEDERA_NETWORK = (process.env.HEDERA_NETWORK ||
+  "hedera:testnet") as `${string}:${string}`;
 export const HEDERA_ASSET = process.env.HEDERA_ASSET ?? "0.0.0"; // 0.0.0 = HBAR or 0.0.429274 for USDC testnet
 export const HEDERA_AMOUNT = process.env.HEDERA_AMOUNT ?? "100000"; // price in smallest units (tinybars or token decimals), defaults to 0.001 HBAR or 0.1 USDC
+export const KEETA_NETWORK = (process.env.KEETA_NETWORK || KEETA_TESTNET_CAIP2) as `${string}:${string}`;
 export const STELLAR_NETWORK = (process.env.STELLAR_NETWORK ||
   "stellar:testnet") as `${string}:${string}`;
+export const TVM_NETWORK = (process.env.TVM_NETWORK || "tvm:-3") as `${string}:${string}`;
+export const NEAR_PAYEE_ADDRESS = process.env.NEAR_PAYEE_ADDRESS as string | undefined;
+export const NEAR_NETWORK = (process.env.NEAR_NETWORK || "near:testnet") as `${string}:${string}`;
+export const NEAR_ASSET = process.env.NEAR_ASSET as string | undefined;
+export const NEAR_AMOUNT = process.env.NEAR_AMOUNT as string | undefined;
+export const CCD_NETWORK = (process.env.CCD_NETWORK || "ccd:4221332d34e1694168c2a0c0b3fd0f27") as `${string}:${string}`;
+export const CCD_PAYEE_ADDRESS = process.env.CCD_PAYEE_ADDRESS as string | undefined;
+export const CCD_WEATHER_PRICE_MICRO_CCD = "1000";
 const EVM_PERMIT2_ASSET = process.env.EVM_PERMIT2_ASSET as `0x${string}`;
 const facilitatorUrl = process.env.FACILITATOR_URL;
 
@@ -52,6 +70,9 @@ export const server = new x402ResourceServer(facilitatorClients);
 // Register server schemes
 if (AVM_PAYEE_ADDRESS) {
   server.register("algorand:*", new ExactAvmScheme());
+}
+if (CCD_PAYEE_ADDRESS) {
+  server.register("ccd:*", new ExactConcordiumScheme());
 }
 server.register("eip155:*", new ExactEvmScheme());
 server.register("eip155:*", new UptoEvmScheme());
@@ -77,8 +98,17 @@ if (APTOS_PAYEE_ADDRESS) {
 if (HEDERA_PAYEE_ADDRESS) {
   server.register("hedera:*", new ExactHederaScheme());
 }
+if (KEETA_PAYEE_ADDRESS) {
+  server.register("keeta:*", new ExactKeetaScheme());
+}
 if (STELLAR_PAYEE_ADDRESS) {
   server.register("stellar:*", new ExactStellarScheme());
+}
+if (TVM_PAYEE_ADDRESS) {
+  server.register("tvm:*", new ExactTvmScheme());
+}
+if (NEAR_PAYEE_ADDRESS) {
+  server.register("near:*", new ExactNearScheme());
 }
 
 // Register Bazaar discovery extension
@@ -193,61 +223,93 @@ export const proxy = paymentProxy(
     },
     ...(AVM_PAYEE_ADDRESS
       ? {
-        "/api/exact/avm": {
-          accepts: {
-            payTo: AVM_PAYEE_ADDRESS,
-            scheme: "exact",
-            price: "$0.001",
-            network: AVM_NETWORK,
-          },
-          extensions: {
-            ...declareDiscoveryExtension({
-              output: {
-                example: {
-                  message: "Protected endpoint accessed successfully",
-                  timestamp: "2024-01-01T00:00:00Z",
-                },
-                schema: {
-                  properties: {
-                    message: { type: "string" },
-                    timestamp: { type: "string" },
+          "/api/exact/avm": {
+            accepts: {
+              payTo: AVM_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: AVM_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
                   },
-                  required: ["message", "timestamp"],
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
                 },
-              },
-            }),
+              }),
+            },
           },
-        },
-      }
+        }
+      : {}),
+    ...(CCD_PAYEE_ADDRESS
+      ? {
+          "/api/exact/ccd": {
+            accepts: {
+              payTo: CCD_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: {
+                amount: CCD_WEATHER_PRICE_MICRO_CCD,
+                asset: "CCD",
+              },
+              network: CCD_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
       : {}),
     ...(APTOS_PAYEE_ADDRESS
       ? {
-        "/api/exact/aptos": {
-          accepts: {
-            payTo: APTOS_PAYEE_ADDRESS,
-            scheme: "exact",
-            price: "$0.001",
-            network: APTOS_NETWORK,
-          },
-          extensions: {
-            ...declareDiscoveryExtension({
-              output: {
-                example: {
-                  message: "Protected endpoint accessed successfully",
-                  timestamp: "2024-01-01T00:00:00Z",
-                },
-                schema: {
-                  properties: {
-                    message: { type: "string" },
-                    timestamp: { type: "string" },
+          "/api/exact/aptos": {
+            accepts: {
+              payTo: APTOS_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: APTOS_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
                   },
-                  required: ["message", "timestamp"],
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
                 },
-              },
-            }),
+              }),
+            },
           },
-        },
-      }
+        }
       : {}),
     ...(HEDERA_PAYEE_ADDRESS
       ? {
@@ -281,20 +343,20 @@ export const proxy = paymentProxy(
           },
         }
       : {}),
-    ...(STELLAR_PAYEE_ADDRESS
+    ...(KEETA_PAYEE_ADDRESS
       ? {
-        "/api/exact/stellar": {
+        "/api/exact/keeta": {
           accepts: {
-            payTo: STELLAR_PAYEE_ADDRESS,
+            payTo: KEETA_PAYEE_ADDRESS,
             scheme: "exact",
             price: "$0.001",
-            network: STELLAR_NETWORK,
+            network: KEETA_NETWORK,
           },
           extensions: {
             ...declareDiscoveryExtension({
               output: {
                 example: {
-                  message: "Protected endpoint accessed successfully",
+                  message: "Protected Keeta endpoint accessed successfully",
                   timestamp: "2024-01-01T00:00:00Z",
                 },
                 schema: {
@@ -309,6 +371,96 @@ export const proxy = paymentProxy(
           },
         },
       }
+      : {}),
+    ...(NEAR_PAYEE_ADDRESS
+      ? {
+          "/api/exact/near": {
+            accepts: {
+              payTo: NEAR_PAYEE_ADDRESS,
+              scheme: "exact" as const,
+              price: {
+                amount: NEAR_AMOUNT || "1000000000000000000000",
+                asset: NEAR_ASSET || "wrap.testnet",
+              },
+              network: NEAR_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected NEAR endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
+    ...(STELLAR_PAYEE_ADDRESS
+      ? {
+          "/api/exact/stellar": {
+            accepts: {
+              payTo: STELLAR_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: STELLAR_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
+    ...(TVM_PAYEE_ADDRESS
+      ? {
+          "/api/exact/tvm": {
+            accepts: {
+              payTo: TVM_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: TVM_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected TVM endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
       : {}),
     "/api/exact/evm/permit2/proxy": {
       accepts: {
@@ -452,7 +604,11 @@ export const config = {
     "/api/exact/avm",
     "/api/exact/aptos",
     "/api/exact/hedera",
+    "/api/exact/keeta",
+    "/api/exact/near",
+    "/api/exact/ccd",
     "/api/exact/stellar",
+    "/api/exact/tvm",
     "/api/exact/evm/permit2/proxy",
     "/api/exact/evm/permit2-eip2612GasSponsoring/proxy",
     "/api/exact/evm/permit2-erc20ApprovalGasSponsoring/proxy",

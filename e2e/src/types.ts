@@ -1,6 +1,6 @@
 import type { NetworkSet } from './networks/networks';
 
-export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'stellar' | 'tvm';
+export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'keeta' | 'near' | 'stellar' | 'ccd' | 'tvm';
 export type Transport = 'http' | 'mcp';
 export type PaymentScheme = 'exact' | 'upto' | 'batch-settlement';
 export type AssetTransferMethod = 'eip3009' | 'permit2';
@@ -78,8 +78,11 @@ export interface ClientConfig {
   svmPrivateKey: string;
   avmPrivateKey: string;
   aptosPrivateKey: string;
+  ccdPrivateKey: string;
+  ccdAddress: string;
   hederaAccountId: string;
   hederaPrivateKey: string;
+  keetaClientMnemonic: string;
   stellarPrivateKey: string;
   tvmPrivateKey: string;
   serverUrl: string;
@@ -88,10 +91,17 @@ export interface ClientConfig {
   evmRpcUrl: string;
   svmNetwork: string;
   svmRpcUrl: string;
+  ccdNetwork: string;
+  ccdGrpcUrl: string;
   hederaNetwork: string;
   hederaNodeUrl: string;
+  keetaNetwork: string;
   tvmNetwork: string;
   tvmRpcUrl: string;
+  nearAccountId: string;
+  nearPrivateKey: string;
+  nearNetwork: string;
+  nearRpcUrl: string;
   batchSettlement?: BatchSettlementClientConfig;
 }
 
@@ -101,11 +111,16 @@ export interface ServerConfig {
   svmPayTo: string;
   avmPayTo: string;
   aptosPayTo: string;
+  ccdPayTo: string;
   hederaPayTo: string;
   hederaAsset?: string;
   hederaAmount?: string;
+  keetaPayTo: string;
   stellarPayTo: string;
   tvmPayTo: string;
+  nearPayTo: string;
+  nearAsset?: string;
+  nearAmount?: string;
   networks: NetworkSet;
   facilitatorUrl?: string;
   mockFacilitatorUrl?: string;
@@ -145,6 +160,7 @@ export interface TestEndpoint {
 export interface TestConfig {
   name: string;
   type: 'server' | 'client' | 'facilitator';
+  enabled?: boolean;
   transport?: Transport;
   language: string;
   protocolFamilies?: ProtocolFamily[];
