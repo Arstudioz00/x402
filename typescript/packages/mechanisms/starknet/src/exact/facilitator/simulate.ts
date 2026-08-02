@@ -24,15 +24,9 @@
  *    settlement, never fund loss.
  */
 
-import {
-  outsideExecution,
-  transaction,
-  hash,
-  TransactionType,
-  OutsideExecutionVersion,
-} from "starknet";
+import { outsideExecution, transaction, TransactionType, OutsideExecutionVersion } from "starknet";
 import type { PaymentRequirements } from "@x402/core/types";
-import { READ_BLOCK } from "../../constants";
+import { READ_BLOCK, TRANSFER_EVENT_SELECTOR } from "../../constants";
 import type { OutsideExecutionMessage } from "../../typed-data";
 import { feltEquals } from "../../utils";
 
@@ -285,7 +279,6 @@ export function assertExactTransfer(
   to: string,
   amount: bigint,
 ): SimulationResult {
-  const transferEventKey = hash.getSelectorFromName("Transfer");
   // Only Transfers emitted by the asset contract, and only those SENT BY THE
   // PAYER, count. Scoping by emitter alone is not enough: when `asset` is also
   // the v3 fee token, a real receipt carries the executor's fee Transfer from
@@ -295,7 +288,7 @@ export function assertExactTransfer(
   // once, so a second payer-sent Transfer still fails. Fail closed if a Transfer
   // cannot be attributed to a contract (no emitter and no from_address).
   const assetTransfers = events.filter(e => {
-    if (!e.keys?.length || !feltEquals(e.keys[0], transferEventKey)) return false;
+    if (!e.keys?.length || !feltEquals(e.keys[0], TRANSFER_EVENT_SELECTOR)) return false;
     const emitter = e.emitter ?? e.from_address;
     return emitter !== undefined && feltEquals(emitter, asset);
   });
@@ -355,9 +348,8 @@ export function containsExactTransfer(
   to: string,
   amount: bigint,
 ): boolean {
-  const transferEventKey = hash.getSelectorFromName("Transfer");
   return events.some(e => {
-    if (!e.keys?.length || !feltEquals(e.keys[0], transferEventKey)) return false;
+    if (!e.keys?.length || !feltEquals(e.keys[0], TRANSFER_EVENT_SELECTOR)) return false;
     const emitter = e.emitter ?? e.from_address;
     if (emitter === undefined || !feltEquals(emitter, asset)) return false;
     const parsed = parseTransferEvent(e);

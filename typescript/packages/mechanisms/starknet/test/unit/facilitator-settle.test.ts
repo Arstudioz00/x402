@@ -1049,6 +1049,41 @@ describe("ExactStarknetScheme.settle() - consumed-nonce rescue (security)", () =
     expect(result.transaction).toBe("");
   });
 
+  // The callee conjunct, isolated. Here the transaction DOES call
+  // execute_from_outside_v2 carrying this exact nonce - but on a different
+  // account. Only the `calldata[i - 1] === payer` check separates it from a
+  // genuine consuming transaction, so without it an attacker's own
+  // OutsideExecution could be credited as the payer's payment.
+  it("refuses an execute_from_outside_v2 carrying this nonce on a different account", async () => {
+    const requirements = buildRequirements();
+    const nonce = "0x5711ce77";
+    const payload = buildExpiredPayload(requirements, nonce);
+    const facilitator = await facilitatorWithPriorAttempt(
+      {
+        nonceUsed: true,
+        landedTx: "0x0a1d7b",
+        // Identical shape to consumingCalldata, but the callee felt preceding
+        // the selector is PAY_TO rather than the payer.
+        txCalldata: [
+          "0x1",
+          PAY_TO,
+          EXECUTE_FROM_OUTSIDE_V2,
+          "0x8",
+          FEE_PAYER,
+          nonce,
+          "0x1",
+          "0x7fffffff",
+        ],
+      },
+      requirements,
+      nonce,
+    );
+
+    const result = await facilitator.settle(payload, requirements);
+    expect(result.success).toBe(false);
+    expect(result.transaction).toBe("");
+  });
+
   // Spec step 5 requires the consuming transaction's RECEIPT to show
   // execution_status SUCCEEDED. A candidate still sitting in the pending block
   // that later gets dropped would otherwise be reported as a completed payment.

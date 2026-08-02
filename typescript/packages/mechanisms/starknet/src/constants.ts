@@ -1,4 +1,4 @@
-import { hash } from "starknet";
+import { hash, num } from "starknet";
 
 /**
  * CAIP-2 network identifier for Starknet Mainnet.
@@ -94,6 +94,14 @@ export const READ_BLOCK = "latest";
  * The `transfer(recipient, amount)` entry point selector for SNIP-2 tokens.
  */
 export const TRANSFER_SELECTOR = hash.getSelectorFromName("transfer");
+
+/**
+ * The SNIP-2 `Transfer` event selector, normalized to hex. Distinct from
+ * {@link TRANSFER_SELECTOR}: that is the entry point called, this is the first
+ * key of the event it emits, and it is matched against both event keys and RPC
+ * `getEvents` filters.
+ */
+export const TRANSFER_EVENT_SELECTOR = num.toHex(hash.getSelectorFromName("Transfer"));
 
 /**
  * The SNIP-6 `is_valid_signature` success magic value, felt encoding of "VALID".

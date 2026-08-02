@@ -36,6 +36,7 @@ import {
   READ_BLOCK,
   SKEW_MARGIN_SECONDS,
   STARKNET_ERROR_REASONS,
+  TRANSFER_EVENT_SELECTOR,
   TRANSFER_SELECTOR,
   VALID_SIGNATURE_MAGIC,
 } from "../../constants";
@@ -1200,7 +1201,6 @@ async function findExecutedTransfer(
   outsideExecutionNonce: string,
   requireL1Finality: boolean,
 ): Promise<string | null> {
-  const transferEventKey = num.toHex(hash.getSelectorFromName("Transfer"));
   try {
     const latest = await provider.getBlockNumber();
     const fromBlock = Math.max(0, latest - RESCUE_SCAN_BLOCKS);
@@ -1216,7 +1216,7 @@ async function findExecutedTransfer(
       requireL1Finality,
       {
         keys: [
-          [transferEventKey],
+          [TRANSFER_EVENT_SELECTOR],
           [num.toHex(BigInt(payer))],
           [num.toHex(BigInt(requirements.payTo))],
         ],
@@ -1237,7 +1237,7 @@ async function findExecutedTransfer(
       outsideExecutionNonce,
       requireL1Finality,
       {
-        keys: [[transferEventKey]],
+        keys: [[TRANSFER_EVENT_SELECTOR]],
         fromBlock: Math.max(0, latest - RESCUE_LEGACY_SCAN_BLOCKS),
       },
     );

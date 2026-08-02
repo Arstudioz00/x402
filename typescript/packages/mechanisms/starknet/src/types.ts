@@ -27,17 +27,3 @@ export interface ExactStarknetPayload {
     signature: string[];
   };
 }
-
-/**
- * Extra data the facilitator advertises for the Starknet `exact` scheme via the
- * supported-kinds endpoint, and that the resource server copies verbatim into
- * `PaymentRequirements.extra`.
- */
-export interface ExactStarknetExtra {
-  /**
-   * The address the client MUST set as the SNIP-9 `Caller` of the
-   * OutsideExecution, and that will call `execute_from_outside_v2` at
-   * settlement. Required for every Starknet `exact` payment.
-   */
-  feePayer: string;
-}
