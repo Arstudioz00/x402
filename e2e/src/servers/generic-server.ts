@@ -152,6 +152,13 @@ export class GenericServerProxy extends BaseProxy implements ServerProxy {
         ...(config.xrplAmount !== undefined ? { XRPL_AMOUNT: config.xrplAmount } : {}),
         ...(config.xrplIssuer !== undefined ? { XRPL_ISSUER: config.xrplIssuer } : {}),
 
+        // Starknet network config
+        STARKNET_NETWORK: config.networks.starknet.caip2,
+        STARKNET_RPC_URL: config.networks.starknet.rpcUrl,
+        STARKNET_PAYEE_ADDRESS: config.starknetPayTo,
+        ...(config.starknetAsset !== undefined ? { STARKNET_ASSET: config.starknetAsset } : {}),
+        ...(config.starknetAmount !== undefined ? { STARKNET_AMOUNT: config.starknetAmount } : {}),
+
         // Facilitator
         FACILITATOR_URL: config.facilitatorUrl || '',
         MOCK_FACILITATOR_URL: config.mockFacilitatorUrl || '',

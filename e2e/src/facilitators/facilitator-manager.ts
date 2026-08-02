@@ -46,6 +46,8 @@ export class FacilitatorManager {
       tvmPrivateKey: process.env.FACILITATOR_TVM_PRIVATE_KEY,
       nearRelayerAccountId: process.env.FACILITATOR_NEAR_ACCOUNT_ID,
       nearRelayerPrivateKey: process.env.FACILITATOR_NEAR_PRIVATE_KEY,
+      starknetAddress: process.env.FACILITATOR_STARKNET_ADDRESS,
+      starknetPrivateKey: process.env.FACILITATOR_STARKNET_PRIVATE_KEY,
       networks,
     });
 

@@ -216,6 +216,13 @@
       "assetTransferMethod": "ticketSequence"
     },
     {
+      "path": "/exact/starknet",
+      "method": "GET",
+      "description": "Protected endpoint requiring payment on Starknet network",
+      "requiresPayment": true,
+      "protocolFamily": "starknet"
+    },
+    {
       "path": "/health",
       "method": "GET",
       "description": "Health check endpoint",
@@ -249,7 +256,11 @@
       "XRPL_AMOUNT",
       "XRPL_ISSUER",
       "XRPL_NETWORK",
-      "XRPL_WS_URL"
+      "XRPL_WS_URL",
+      "STARKNET_PAYEE_ADDRESS",
+      "STARKNET_ASSET",
+      "STARKNET_AMOUNT",
+      "STARKNET_NETWORK"
     ]
   }
 }

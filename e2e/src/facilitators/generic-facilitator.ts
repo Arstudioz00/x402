@@ -64,6 +64,8 @@ export interface FacilitatorConfig {
   tvmPrivateKey?: string;
   nearRelayerAccountId?: string;
   nearRelayerPrivateKey?: string;
+  starknetAddress?: string;
+  starknetPrivateKey?: string;
   networks: NetworkSet;
 }
 
@@ -134,6 +136,8 @@ export class GenericFacilitatorProxy extends BaseProxy implements FacilitatorPro
       TVM_PRIVATE_KEY: config.tvmPrivateKey || '',
       NEAR_RELAYER_ACCOUNT_ID: config.nearRelayerAccountId || '',
       NEAR_RELAYER_PRIVATE_KEY: config.nearRelayerPrivateKey || '',
+      STARKNET_FACILITATOR_ADDRESS: config.starknetAddress || '',
+      STARKNET_FACILITATOR_PRIVATE_KEY: config.starknetPrivateKey || '',
 
       // Network configs from NetworkSet
       EVM_NETWORK: config.networks.evm.caip2,
@@ -156,6 +160,8 @@ export class GenericFacilitatorProxy extends BaseProxy implements FacilitatorPro
       NEAR_RPC_URL: config.networks.near.rpcUrl,
       XRPL_NETWORK: config.networks.xrpl.caip2,
       XRPL_WS_URL: config.networks.xrpl.rpcUrl,
+      STARKNET_NETWORK: config.networks.starknet.caip2,
+      STARKNET_RPC_URL: config.networks.starknet.rpcUrl,
       TVM_PROVIDER: process.env.TVM_PROVIDER || '',
       TONCENTER_BASE_URL: process.env.TONCENTER_BASE_URL || config.networks.tvm.rpcUrl,
       TONAPI_API_KEY: process.env.TONAPI_API_KEY || '',
