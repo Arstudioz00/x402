@@ -44,7 +44,7 @@ import { ExactStarknetScheme as ExactStarknetFacilitator } from "../../src/exact
 import { ExactStarknetScheme as ExactStarknetServer } from "../../src/exact/server";
 import {
   createStarknetProvider,
-  toAccountFacilitatorSigner,
+  toFacilitatorStarknetSigner,
   toClientStarknetSigner,
 } from "../../src/signer";
 import { feltEquals, parseU256 } from "../../src/utils";
@@ -161,7 +161,7 @@ describeLive("Starknet exact live settlement", () => {
     );
     const facilitator = new x402Facilitator().register(
       network,
-      new ExactStarknetFacilitator(toAccountFacilitatorSigner(feePayerAccount), { rpcUrl }),
+      new ExactStarknetFacilitator(toFacilitatorStarknetSigner(feePayerAccount), { rpcUrl }),
     );
     const server = new x402ResourceServer(new StarknetFacilitatorClient(facilitator));
     server.register(network, new ExactStarknetServer());

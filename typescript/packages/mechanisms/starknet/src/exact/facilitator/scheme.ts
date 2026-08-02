@@ -875,11 +875,14 @@ export class ExactStarknetScheme implements SchemeNetworkFacilitator {
         // fresh success. Caller binding means only this facilitator (or a
         // replica sharing its feePayer, which needs the shared store) can ever
         // consume the nonce, so no local attempt means this is not a retry.
+        // Report what verification actually observed: EXPIRED short-circuits
+        // before the onchain nonce read, so claiming nonce_already_used here
+        // would assert a consumption this facilitator never checked.
         if (!this.cache.hasAttempted(rescueKey)) {
           return settleResponse({
             success: false,
             network,
-            errorReason: STARKNET_ERROR_REASONS.NONCE_ALREADY_USED,
+            errorReason: verification.invalidReason,
             payer: verification.payer,
           });
         }

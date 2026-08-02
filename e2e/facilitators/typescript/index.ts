@@ -85,7 +85,7 @@ import { ExactXrplScheme as ExactXrplFacilitatorScheme } from "@x402/xrpl/exact/
 import {
   createStarknetProvider,
   STARKNET_SEPOLIA_CAIP2,
-  toAccountFacilitatorSigner,
+  toFacilitatorStarknetSigner,
   type FacilitatorStarknetSigner,
 } from "@x402/starknet";
 import { ExactStarknetScheme as ExactStarknetFacilitatorScheme } from "@x402/starknet/exact/facilitator";
@@ -313,7 +313,7 @@ if (process.env.NEAR_RELAYER_ACCOUNT_ID && process.env.NEAR_RELAYER_PRIVATE_KEY)
 // That account is the announced extra.feePayer and pays the gas for every settlement.
 let starknetSigner: FacilitatorStarknetSigner | undefined;
 if (process.env.STARKNET_FACILITATOR_ADDRESS && process.env.STARKNET_FACILITATOR_PRIVATE_KEY) {
-  starknetSigner = toAccountFacilitatorSigner(
+  starknetSigner = toFacilitatorStarknetSigner(
     new StarknetAccount({
       provider: createStarknetProvider(STARKNET_NETWORK, STARKNET_RPC_URL),
       address: process.env.STARKNET_FACILITATOR_ADDRESS,

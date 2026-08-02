@@ -474,7 +474,7 @@ function mockClientSigner(): ClientStarknetSigner {
 /**
  * Facilitator signer for the mock feePayer account. It announces exactly one
  * address and originates from it, the direct-executor shape
- * `toAccountFacilitatorSigner` produces.
+ * `toFacilitatorStarknetSigner` produces.
  *
  * @param node - The in-memory node settlement executes against
  * @returns A FacilitatorStarknetSigner settling through the mock feePayer

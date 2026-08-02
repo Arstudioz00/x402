@@ -1000,6 +1000,30 @@ describe("ExactStarknetScheme.settle() - consumed-nonce rescue (security)", () =
     expect(result.transaction).toBe("");
   });
 
+  // An expired payload short-circuits verification BEFORE the onchain nonce
+  // read, so with no attempt on record the facilitator has no evidence the
+  // nonce was ever consumed - it must report the expiry it observed, not claim
+  // a consumption it never checked.
+  it("reports expiry, not nonce consumption, for an expired never-attempted payload", async () => {
+    const requirements = buildRequirements();
+    const signer: FacilitatorStarknetSigner = {
+      getAddresses: () => [FEE_PAYER],
+      executeFromOutside: async () => ({ transactionHash: "0x0abc" }),
+    };
+    const facilitator = new ExactStarknetScheme(signer, {
+      providerFactory: () => mockProvider({}),
+    });
+
+    const result = await facilitator.settle(
+      buildExpiredPayload(requirements, "0x5711bb03"),
+      requirements,
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.transaction).toBe("");
+    expect(result.errorReason).toBe(STARKNET_ERROR_REASONS.EXPIRED);
+  });
+
   // The nonce is chosen by whoever built the authorization, so a payer can pick
   // one that occurs naturally in an ordinary transfer's calldata (the recipient
   // felt, a length, `1`). Matching on containment alone would let an unrelated

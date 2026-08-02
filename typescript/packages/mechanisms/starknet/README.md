@@ -55,11 +55,11 @@ The scheme copies `extra.feePayer` from the facilitator's `/supported` entry int
 ```ts
 import { Account } from "starknet";
 import { x402Facilitator } from "@x402/core/facilitator";
-import { createStarknetProvider, toAccountFacilitatorSigner } from "@x402/starknet";
+import { createStarknetProvider, toFacilitatorStarknetSigner } from "@x402/starknet";
 import { ExactStarknetScheme } from "@x402/starknet/exact/facilitator";
 
 const provider = createStarknetProvider("starknet:SN_SEPOLIA");
-const signer = toAccountFacilitatorSigner(
+const signer = toFacilitatorStarknetSigner(
   new Account({
     provider,
     address: process.env.FACILITATOR_ADDRESS!,
@@ -71,14 +71,14 @@ const facilitator = new x402Facilitator();
 facilitator.register("starknet:SN_SEPOLIA", new ExactStarknetScheme(signer));
 ```
 
-The optional second constructor argument accepts `{ rpcUrl, requireL1Finality }`; `requireL1Finality` waits for `ACCEPTED_ON_L1` instead of `ACCEPTED_ON_L2`.
+The optional second constructor argument accepts `{ rpcUrl, requireL1Finality, providerFactory }`: `requireL1Finality` waits for `ACCEPTED_ON_L1` instead of `ACCEPTED_ON_L2`, and `providerFactory` supplies the read provider (custom transport or retry policy). An optional third argument takes a shared `SettlementCache`, the in-memory duplicate-settlement guard - inject a store-backed subclass when running replicated facilitators behind one `feePayer`.
 
 ### Choosing a facilitator signer
 
 Both signers announce their first address as `extra.feePayer`.
 
-- `toAccountFacilitatorSigner(account)` - the facilitator's own funded account is the announced `feePayer` **and** the account transactions originate from, so verification can simulate the full `execute_from_outside_v2` call tree. Use this unless you have a paymaster.
-- `toPaymasterFacilitatorSigner({ feePayerAddresses, paymasterUrl, paymasterApiKey })` - settles through a SNIP-29 applicative paymaster in sponsored fee mode. The announced `feePayer` is the paymaster's forwarder contract, which nothing can send a transaction as, so verification deterministically falls back to simulating the inner `transfer` from the payer (spec §8) while the paymaster runs its own full estimation at settlement.
+- `toFacilitatorStarknetSigner(account)` - the facilitator's own funded account is the announced `feePayer` **and** the account transactions originate from, so verification can simulate the full `execute_from_outside_v2` call tree. Use this unless you have a paymaster.
+- `toFacilitatorStarknetPaymasterSigner({ feePayerAddresses, paymasterUrl, paymasterApiKey })` - settles through a SNIP-29 applicative paymaster in sponsored fee mode. The announced `feePayer` is the paymaster's forwarder contract, which nothing can send a transaction as, so verification deterministically falls back to simulating the inner `transfer` from the payer (spec §8) while the paymaster runs its own full estimation at settlement.
 
 ## What verification checks (spec §1–§9)
 
@@ -118,7 +118,7 @@ facilitator should:
 
 - rate-limit `/settle` per payer, so a griefer cannot burn gas in a loop;
 - cap what it will spend on one settlement - on the direct-executor path pass a
-  bounded `tip` to `toAccountFacilitatorSigner` and estimate the fee before
+  bounded `tip` to `toFacilitatorStarknetSigner` and estimate the fee before
   broadcasting; on the paymaster path use the sponsorship limits of the SNIP-29
   provider;
 - serve `/verify` only to resource servers it knows, since it is the

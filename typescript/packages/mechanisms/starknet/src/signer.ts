@@ -141,7 +141,7 @@ export interface PaymasterFacilitatorConfig {
  * @param config - The feePayer addresses and paymaster connection settings
  * @returns A FacilitatorStarknetSigner that settles via the paymaster
  */
-export function toPaymasterFacilitatorSigner(
+export function toFacilitatorStarknetPaymasterSigner(
   config: PaymasterFacilitatorConfig,
 ): FacilitatorStarknetSigner {
   const { feePayerAddresses, paymasterUrl, paymasterApiKey, relayerAddresses } = config;
@@ -191,7 +191,7 @@ export function toPaymasterFacilitatorSigner(
  *   would otherwise estimate one from recent blocks on every settlement.
  * @returns A FacilitatorStarknetSigner that settles from that account
  */
-export function toAccountFacilitatorSigner(
+export function toFacilitatorStarknetSigner(
   account: Account,
   options?: { tip?: bigint },
 ): FacilitatorStarknetSigner {

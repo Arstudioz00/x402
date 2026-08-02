@@ -67,7 +67,7 @@ import { createKeyPairSignerFromBytes } from "@solana/kit";
 import {
   createStarknetProvider,
   STARKNET_SEPOLIA_CAIP2,
-  toAccountFacilitatorSigner,
+  toFacilitatorStarknetSigner,
 } from "@x402/starknet";
 import { ExactStarknetScheme } from "@x402/starknet/exact/facilitator";
 import { Account as StarknetAccount } from "starknet";
@@ -362,7 +362,7 @@ if (starknetAddress && starknetPrivateKey) {
     STARKNET_NETWORK,
     starknetRpcUrl,
   );
-  const starknetSigner = toAccountFacilitatorSigner(
+  const starknetSigner = toFacilitatorStarknetSigner(
     new StarknetAccount({
       provider: starknetProvider,
       address: starknetAddress,
