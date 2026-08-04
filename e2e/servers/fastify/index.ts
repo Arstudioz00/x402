@@ -15,6 +15,13 @@ import { ExactAvmScheme } from "@x402/avm/exact/server";
 import { ExactNearScheme } from "@x402/near/exact/server";
 import type { XrplAssetTransferMethod } from "@x402/xrpl";
 import { ExactXrplScheme } from "@x402/xrpl/exact/server";
+import {
+  STARKNET_MAINNET_CAIP2,
+  STARKNET_SEPOLIA_CAIP2,
+  USDC_MAINNET,
+  USDC_SEPOLIA,
+} from "@x402/starknet";
+import { ExactStarknetScheme } from "@x402/starknet/exact/server";
 import { ExactConcordiumScheme } from "@x402/concordium/exact/server";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import {
@@ -66,6 +73,15 @@ const XRPL_PAYEE_ADDRESS = process.env.XRPL_PAYEE_ADDRESS as string | undefined;
 const XRPL_ASSET = process.env.XRPL_ASSET as string | undefined;
 const XRPL_AMOUNT = process.env.XRPL_AMOUNT as string | undefined;
 const XRPL_ISSUER = process.env.XRPL_ISSUER as string | undefined;
+const STARKNET_NETWORK = (process.env.STARKNET_NETWORK ||
+  STARKNET_SEPOLIA_CAIP2) as `${string}:${string}`;
+const STARKNET_PAYEE_ADDRESS = process.env.STARKNET_PAYEE_ADDRESS as string | undefined;
+const STARKNET_ASSET = process.env.STARKNET_ASSET as string | undefined;
+// Default asset follows the selected network: the harness drives STARKNET_NETWORK
+// from --testnet/--mainnet, and Sepolia USDC does not exist on mainnet.
+const STARKNET_DEFAULT_ASSET =
+  STARKNET_NETWORK === STARKNET_MAINNET_CAIP2 ? USDC_MAINNET : USDC_SEPOLIA;
+const STARKNET_AMOUNT = process.env.STARKNET_AMOUNT as string | undefined;
 const HEDERA_ASSET = process.env.HEDERA_ASSET ?? "0.0.0"; // 0.0.0 = HBAR or 0.0.429274 for USDC testnet
 const HEDERA_AMOUNT = process.env.HEDERA_AMOUNT ?? "100000"; // price in smallest units (tinybars or token decimals), defaults to 0.001 HBAR or 0.1 USDC
 const facilitatorUrl = process.env.FACILITATOR_URL;
@@ -173,6 +189,9 @@ if (NEAR_PAYEE_ADDRESS) {
 if (XRPL_PAYEE_ADDRESS) {
   server.register("xrpl:*", new ExactXrplScheme());
 }
+if (STARKNET_PAYEE_ADDRESS) {
+  server.register("starknet:*", new ExactStarknetScheme());
+}
 
 // Register Bazaar discovery extension
 server.registerExtension(bazaarResourceServerExtension);
@@ -240,6 +259,12 @@ app.addHook("onRequest", async (request, reply) => {
     return reply.status(501).send({
       error: "XRPL payments not configured",
       message: "XRPL_PAYEE_ADDRESS environment variable is not set",
+    });
+  }
+  if (path.startsWith("/exact/starknet") && !STARKNET_PAYEE_ADDRESS) {
+    return reply.status(501).send({
+      error: "Starknet payments not configured",
+      message: "STARKNET_PAYEE_ADDRESS environment variable is not set",
     });
   }
 });
@@ -743,6 +768,38 @@ paymentMiddleware(
           "GET /exact/xrpl/ticketSequence": xrplPaymentConfig(XRPL_PAYEE_ADDRESS, "ticketSequence"),
         }
       : {}),
+    ...(STARKNET_PAYEE_ADDRESS
+      ? {
+          "GET /exact/starknet": {
+            accepts: {
+              payTo: STARKNET_PAYEE_ADDRESS,
+              scheme: "exact" as const,
+              price: {
+                amount: STARKNET_AMOUNT || "1000",
+                asset: STARKNET_ASSET || STARKNET_DEFAULT_ASSET,
+              },
+              network: STARKNET_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Starknet endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
   },
   server, // Pass pre-configured server instance
 );
@@ -981,6 +1038,15 @@ if (XRPL_PAYEE_ADDRESS) {
   }
 }
 
+if (STARKNET_PAYEE_ADDRESS) {
+  app.get("/exact/starknet", async () => {
+    return {
+      message: "Protected Starknet endpoint accessed successfully",
+      timestamp: new Date().toISOString(),
+    };
+  });
+}
+
 /**
  * Health check endpoint - no payment required
  *
@@ -1031,6 +1097,7 @@ app.listen({ port: parseInt(PORT) }, (err, address) => {
 ║  TVM Network: ${TVM_NETWORK}║
 ║  NEAR Network: ${NEAR_NETWORK}║
 ║  XRPL Network: ${XRPL_NETWORK}║
+║  Starknet Network: ${STARKNET_NETWORK}║
 ║  CCD Network:  ${CCD_NETWORK}                          ║
 ║  AVM Payee:    ${AVM_PAYEE_ADDRESS || "(not configured)"}
 ║  EVM Payee:    ${EVM_PAYEE_ADDRESS}                    ║
@@ -1043,6 +1110,7 @@ app.listen({ port: parseInt(PORT) }, (err, address) => {
 ║  TVM Payee: ${TVM_PAYEE_ADDRESS || "(not configured)"}
 ║  NEAR Payee: ${NEAR_PAYEE_ADDRESS || "(not configured)"}
 ║  XRPL Payee: ${XRPL_PAYEE_ADDRESS || "(not configured)"}
+║  Starknet Payee: ${STARKNET_PAYEE_ADDRESS || "(not configured)"}
 ║                                                        ║
 ║  Endpoints:                                            ║
 ║  • GET  /exact/avm                            (AVM)           ║
@@ -1060,6 +1128,7 @@ app.listen({ port: parseInt(PORT) }, (err, address) => {
 ║  • GET  /exact/near                           (NEAR)          ║
 ║  • GET  /exact/xrpl/sequence                  (XRPL Sequence) ║
 ║  • GET  /exact/xrpl/ticketSequence            (XRPL Ticket)   ║
+║  • GET  /exact/starknet                       (Starknet)      ║
 ║  • GET  /health                (no payment required)       ║
 ║  • POST /close                 (shutdown server)           ║
 ╚════════════════════════════════════════════════════════╝

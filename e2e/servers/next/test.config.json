@@ -156,6 +156,13 @@
       "assetTransferMethod": "ticketSequence"
     },
     {
+      "path": "/api/exact/starknet",
+      "method": "GET",
+      "description": "Starknet endpoint using proxy middleware",
+      "requiresPayment": true,
+      "protocolFamily": "starknet"
+    },
+    {
       "path": "/api/exact/stellar",
       "method": "GET",
       "description": "Stellar endpoint using proxy middleware",
@@ -280,6 +287,13 @@
       "assetTransferMethod": "ticketSequence"
     },
     {
+      "path": "/api/exact/starknet/withx402",
+      "method": "GET",
+      "description": "Starknet endpoint using withX402 wrapper",
+      "requiresPayment": true,
+      "protocolFamily": "starknet"
+    },
+    {
       "path": "/api/exact/stellar/withx402",
       "method": "GET",
       "description": "Stellar endpoint using withX402 wrapper",
@@ -320,6 +334,10 @@
       "XRPL_ISSUER",
       "XRPL_NETWORK",
       "XRPL_WS_URL",
+      "STARKNET_PAYEE_ADDRESS",
+      "STARKNET_ASSET",
+      "STARKNET_AMOUNT",
+      "STARKNET_NETWORK",
       "EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY"
     ]
   }

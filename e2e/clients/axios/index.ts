@@ -29,6 +29,13 @@ import { ExactNearScheme as ExactNearClientScheme } from "@x402/near/exact/clien
 import { createXrplWalletSigner } from "@x402/xrpl";
 import { ExactXrplScheme as ExactXrplClientScheme } from "@x402/xrpl/exact/client";
 import { Wallet } from "xrpl";
+import {
+  createStarknetProvider,
+  STARKNET_SEPOLIA_CAIP2,
+  toClientStarknetSigner,
+} from "@x402/starknet";
+import { ExactStarknetScheme as ExactStarknetClientScheme } from "@x402/starknet/exact/client";
+import { Account as StarknetAccount } from "starknet";
 import { ExactAvmScheme as ExactAvmClientScheme } from "@x402/avm/exact/client";
 import { toClientAvmSigner } from "@x402/avm";
 import { ExactConcordiumScheme } from "@x402/concordium/exact/client";
@@ -233,6 +240,20 @@ if (process.env.XRPL_SEED) {
         : {},
     ),
   );
+}
+if (process.env.STARKNET_ADDRESS && process.env.STARKNET_PRIVATE_KEY) {
+  const starknetProvider = createStarknetProvider(
+    process.env.STARKNET_NETWORK || STARKNET_SEPOLIA_CAIP2,
+    process.env.STARKNET_RPC_URL,
+  );
+  const starknetSigner = toClientStarknetSigner(
+    new StarknetAccount({
+      provider: starknetProvider,
+      address: process.env.STARKNET_ADDRESS,
+      signer: process.env.STARKNET_PRIVATE_KEY,
+    }),
+  );
+  client.register("starknet:*", new ExactStarknetClientScheme(starknetSigner));
 }
 
 const axiosWithPayment = wrapAxiosWithPayment(axios.create(), client);

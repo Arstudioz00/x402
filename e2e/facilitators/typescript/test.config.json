@@ -13,7 +13,8 @@
     "tvm",
     "near",
     "ccd",
-    "xrpl"
+    "xrpl",
+    "starknet"
   ],
   "x402Versions": [
     1,
@@ -72,6 +73,10 @@
       "NEAR_RPC_URL",
       "XRPL_NETWORK",
       "XRPL_WS_URL",
+      "STARKNET_FACILITATOR_ADDRESS",
+      "STARKNET_FACILITATOR_PRIVATE_KEY",
+      "STARKNET_NETWORK",
+      "STARKNET_RPC_URL",
       "CCD_FACILITATOR_PRIVATE_KEY",
       "CCD_FACILITATOR_ADDRESS"
     ]

@@ -17,12 +17,18 @@ const APTOS_NETWORK = process.env.APTOS_NETWORK || "aptos:2";
 const STELLAR_NETWORK = process.env.STELLAR_NETWORK || "stellar:testnet";
 const NEAR_NETWORK = process.env.NEAR_NETWORK || "near:testnet";
 const XRPL_NETWORK = process.env.XRPL_NETWORK || "xrpl:1";
+const STARKNET_NETWORK = process.env.STARKNET_NETWORK || "starknet:SN_SEPOLIA";
 
 const DUMMY_EVM_SIGNER = "0x0000000000000000000000000000000000000001";
 const DUMMY_SVM_SIGNER = "11111111111111111111111111111111";
 const DUMMY_APTOS_SIGNER =
   "0x0000000000000000000000000000000000000000000000000000000000000001";
 const DUMMY_STELLAR_SIGNER = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const DUMMY_STARKNET_SIGNER = "0x1";
+
+// The Starknet feePayer is the account that sponsors settlement gas. Resource
+// servers copy it verbatim out of /supported into PaymentRequirements.extra.
+const STARKNET_FEE_PAYER = process.env.STARKNET_FACILITATOR_ADDRESS || DUMMY_STARKNET_SIGNER;
 
 function buildSupportedResponse() {
   const evmSchemes = ["exact", "upto"];
@@ -33,6 +39,7 @@ function buildSupportedResponse() {
     x402Version: number;
     scheme: string;
     network: string;
+    extra?: Record<string, unknown>;
   }> = [];
 
   for (const version of versions) {
@@ -64,6 +71,19 @@ function buildSupportedResponse() {
     }
   }
 
+  // Starknet is v2 only, and every kind MUST carry extra.feePayer: a resource
+  // server cannot build a signable 402 from a kind that omits it.
+  if (STARKNET_NETWORK) {
+    for (const scheme of otherSchemes) {
+      kinds.push({
+        x402Version: 2,
+        scheme,
+        network: STARKNET_NETWORK,
+        extra: { feePayer: STARKNET_FEE_PAYER },
+      });
+    }
+  }
+
   const signers: Record<string, string[]> = {
     "eip155:*": [DUMMY_EVM_SIGNER],
     "solana:*": [DUMMY_SVM_SIGNER],
@@ -79,6 +99,9 @@ function buildSupportedResponse() {
   }
   if (XRPL_NETWORK) {
     signers["xrpl:*"] = [];
+  }
+  if (STARKNET_NETWORK) {
+    signers["starknet:*"] = [STARKNET_FEE_PAYER];
   }
 
   return { kinds, extensions: [], signers };

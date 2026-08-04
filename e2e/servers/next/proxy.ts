@@ -12,6 +12,13 @@ import { ExactKeetaScheme } from "@x402/keeta/exact/server";
 import { ExactNearScheme } from "@x402/near/exact/server";
 import type { XrplAssetTransferMethod } from "@x402/xrpl";
 import { ExactXrplScheme } from "@x402/xrpl/exact/server";
+import {
+  STARKNET_MAINNET_CAIP2,
+  STARKNET_SEPOLIA_CAIP2,
+  USDC_MAINNET,
+  USDC_SEPOLIA,
+} from "@x402/starknet";
+import { ExactStarknetScheme } from "@x402/starknet/exact/server";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
 import { ExactTvmScheme } from "@x402/tvm/exact/server";
 import { ExactAvmScheme } from "@x402/avm/exact/server";
@@ -53,6 +60,15 @@ export const XRPL_NETWORK = (process.env.XRPL_NETWORK || "xrpl:1") as `${string}
 export const XRPL_ASSET = process.env.XRPL_ASSET as string | undefined;
 export const XRPL_AMOUNT = process.env.XRPL_AMOUNT as string | undefined;
 export const XRPL_ISSUER = process.env.XRPL_ISSUER as string | undefined;
+export const STARKNET_PAYEE_ADDRESS = process.env.STARKNET_PAYEE_ADDRESS as string | undefined;
+export const STARKNET_NETWORK = (process.env.STARKNET_NETWORK ||
+  STARKNET_SEPOLIA_CAIP2) as `${string}:${string}`;
+export const STARKNET_ASSET = process.env.STARKNET_ASSET as string | undefined;
+// Default asset follows the selected network: the harness drives STARKNET_NETWORK
+// from --testnet/--mainnet, and Sepolia USDC does not exist on mainnet.
+export const STARKNET_DEFAULT_ASSET =
+  STARKNET_NETWORK === STARKNET_MAINNET_CAIP2 ? USDC_MAINNET : USDC_SEPOLIA;
+export const STARKNET_AMOUNT = process.env.STARKNET_AMOUNT as string | undefined;
 export const CCD_NETWORK = (process.env.CCD_NETWORK || "ccd:4221332d34e1694168c2a0c0b3fd0f27") as `${string}:${string}`;
 export const CCD_PAYEE_ADDRESS = process.env.CCD_PAYEE_ADDRESS as string | undefined;
 export const CCD_WEATHER_PRICE_MICRO_CCD = "1000";
@@ -155,6 +171,9 @@ if (NEAR_PAYEE_ADDRESS) {
 }
 if (XRPL_PAYEE_ADDRESS) {
   server.register("xrpl:*", new ExactXrplScheme());
+}
+if (STARKNET_PAYEE_ADDRESS) {
+  server.register("starknet:*", new ExactStarknetScheme());
 }
 
 // Register Bazaar discovery extension
@@ -459,6 +478,38 @@ export const proxy = paymentProxy(
           ),
         }
       : {}),
+    ...(STARKNET_PAYEE_ADDRESS
+      ? {
+          "/api/exact/starknet": {
+            accepts: {
+              payTo: STARKNET_PAYEE_ADDRESS,
+              scheme: "exact" as const,
+              price: {
+                amount: STARKNET_AMOUNT || "1000",
+                asset: STARKNET_ASSET || STARKNET_DEFAULT_ASSET,
+              },
+              network: STARKNET_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Starknet endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
     ...(STELLAR_PAYEE_ADDRESS
       ? {
           "/api/exact/stellar": {
@@ -663,6 +714,7 @@ export const config = {
     "/api/exact/near",
     "/api/exact/xrpl/sequence",
     "/api/exact/xrpl/ticketSequence",
+    "/api/exact/starknet",
     "/api/exact/ccd",
     "/api/exact/stellar",
     "/api/exact/tvm",

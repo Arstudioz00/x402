@@ -732,6 +732,7 @@ async function runTest() {
   const serverTvmAddress = process.env.SERVER_TVM_ADDRESS;
   const serverNearAddress = process.env.SERVER_NEAR_ADDRESS;
   const serverXrplAddress = process.env.SERVER_XRPL_ADDRESS;
+  const serverStarknetAddress = process.env.SERVER_STARKNET_ADDRESS;
   const clientEvmPrivateKey = process.env.CLIENT_EVM_PRIVATE_KEY;
   const clientSvmPrivateKey = process.env.CLIENT_SVM_PRIVATE_KEY;
   const clientAvmPrivateKey = process.env.CLIENT_AVM_PRIVATE_KEY;
@@ -746,6 +747,8 @@ async function runTest() {
   const clientNearAccountId = process.env.CLIENT_NEAR_ACCOUNT_ID;
   const clientNearPrivateKey = process.env.CLIENT_NEAR_PRIVATE_KEY;
   const clientXrplSeed = process.env.CLIENT_XRPL_SEED;
+  const clientStarknetAddress = process.env.CLIENT_STARKNET_ADDRESS;
+  const clientStarknetPrivateKey = process.env.CLIENT_STARKNET_PRIVATE_KEY;
   const facilitatorEvmPrivateKey = process.env.FACILITATOR_EVM_PRIVATE_KEY;
   const facilitatorSvmPrivateKey = process.env.FACILITATOR_SVM_PRIVATE_KEY;
   const facilitatorAvmPrivateKey = process.env.FACILITATOR_AVM_PRIVATE_KEY;
@@ -759,6 +762,8 @@ async function runTest() {
   const facilitatorTvmPrivateKey = process.env.FACILITATOR_TVM_PRIVATE_KEY;
   const facilitatorNearAccountId = process.env.FACILITATOR_NEAR_ACCOUNT_ID;
   const facilitatorNearPrivateKey = process.env.FACILITATOR_NEAR_PRIVATE_KEY;
+  const facilitatorStarknetAddress = process.env.FACILITATOR_STARKNET_ADDRESS;
+  const facilitatorStarknetPrivateKey = process.env.FACILITATOR_STARKNET_PRIVATE_KEY;
   const batchSettlementRecovery = envFlagDefaultTrue(process.env.BATCH_SETTLEMENT_RECOVERY);
 
   // Discover all servers, clients, and facilitators (always include legacy)
@@ -846,6 +851,7 @@ async function runTest() {
   log(`   TVM: ${networks.tvm.name} (${networks.tvm.caip2})`);
   log(`   NEAR: ${networks.near.name} (${networks.near.caip2})`);
   log(`   XRPL: ${networks.xrpl.name} (${networks.xrpl.caip2})`);
+  log(`   STARKNET: ${networks.starknet.name} (${networks.starknet.caip2})`);
 
   if (networkMode === 'mainnet') {
     log('\n⚠️  WARNING: Running on MAINNET - real funds will be used!');
@@ -916,6 +922,13 @@ async function runTest() {
     xrpl: [
       ['SERVER_XRPL_ADDRESS', serverXrplAddress],
       ['CLIENT_XRPL_SEED', clientXrplSeed],
+    ],
+    starknet: [
+      ['SERVER_STARKNET_ADDRESS', serverStarknetAddress],
+      ['CLIENT_STARKNET_ADDRESS', clientStarknetAddress],
+      ['CLIENT_STARKNET_PRIVATE_KEY', clientStarknetPrivateKey],
+      ['FACILITATOR_STARKNET_ADDRESS', facilitatorStarknetAddress],
+      ['FACILITATOR_STARKNET_PRIVATE_KEY', facilitatorStarknetPrivateKey],
     ],
   };
 
@@ -1142,6 +1155,15 @@ async function runTest() {
     'XRPL_PAYEE_ADDRESS',
     'XRPL_ASSET',
     'XRPL_AMOUNT',
+    'STARKNET_NETWORK',
+    'STARKNET_RPC_URL',
+    'STARKNET_ADDRESS',
+    'STARKNET_PRIVATE_KEY',
+    'STARKNET_FACILITATOR_ADDRESS',
+    'STARKNET_FACILITATOR_PRIVATE_KEY',
+    'STARKNET_PAYEE_ADDRESS',
+    'STARKNET_ASSET',
+    'STARKNET_AMOUNT',
   ]);
 
   for (const [facilitatorName, facilitator] of uniqueFacilitators) {
@@ -1304,6 +1326,11 @@ async function runTest() {
         TVM_NETWORK: networks.tvm.caip2,
         NEAR_NETWORK: networks.near.caip2,
         XRPL_NETWORK: networks.xrpl.caip2,
+        STARKNET_NETWORK: networks.starknet.caip2,
+        // Starknet requires extra.feePayer on every requirement, so even the
+        // keyless mock must advertise the executor account that would sponsor
+        // settlement; it falls back to a dummy felt when unset.
+        STARKNET_FACILITATOR_ADDRESS: facilitatorStarknetAddress || '',
       },
       stdio: 'pipe',
     },
@@ -1392,6 +1419,10 @@ async function runTest() {
       xrplSeed: clientXrplSeed || '',
       xrplNetwork: networks.xrpl.caip2,
       xrplWsUrl: networks.xrpl.rpcUrl,
+      starknetAddress: clientStarknetAddress || '',
+      starknetPrivateKey: clientStarknetPrivateKey || '',
+      starknetNetwork: networks.starknet.caip2,
+      starknetRpcUrl: networks.starknet.rpcUrl,
     };
 
     try {
@@ -1626,6 +1657,7 @@ async function runTest() {
     const facilitatorSupportsTvm = facilitatorConfig?.protocolFamilies?.includes('tvm') ?? false;
     const facilitatorSupportsNear = facilitatorConfig?.protocolFamilies?.includes('near') ?? false;
     const facilitatorSupportsXrpl = facilitatorConfig?.protocolFamilies?.includes('xrpl') ?? false;
+    const facilitatorSupportsStarknet = facilitatorConfig?.protocolFamilies?.includes('starknet') ?? false;
 
     const serverConfig: ServerConfig = {
       port,
@@ -1652,6 +1684,9 @@ async function runTest() {
       xrplAsset: process.env.SERVER_XRPL_ASSET,
       xrplAmount: process.env.SERVER_XRPL_AMOUNT,
       xrplIssuer: process.env.SERVER_XRPL_ISSUER,
+      starknetPayTo: facilitatorSupportsStarknet ? (serverStarknetAddress || '') : '',
+      starknetAsset: process.env.SERVER_STARKNET_ASSET,
+      starknetAmount: process.env.SERVER_STARKNET_AMOUNT,
       networks,
       facilitatorUrl,
       mockFacilitatorUrl,

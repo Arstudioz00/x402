@@ -82,6 +82,14 @@ import { ExactTvmScheme } from "@x402/tvm/exact/facilitator";
 import { createFacilitatorNearSigner, type FacilitatorNearSignerConfig } from "@x402/near";
 import { ExactNearScheme as ExactNearFacilitatorScheme } from "@x402/near/exact/facilitator";
 import { ExactXrplScheme as ExactXrplFacilitatorScheme } from "@x402/xrpl/exact/facilitator";
+import {
+  createStarknetProvider,
+  STARKNET_SEPOLIA_CAIP2,
+  toFacilitatorStarknetSigner,
+  type FacilitatorStarknetSigner,
+} from "@x402/starknet";
+import { ExactStarknetScheme as ExactStarknetFacilitatorScheme } from "@x402/starknet/exact/facilitator";
+import { Account as StarknetAccount } from "starknet";
 import * as KeetaNet from "@keetanetwork/keetanet-client";
 import crypto from "crypto";
 import dotenv from "dotenv";
@@ -119,6 +127,8 @@ const NEAR_NETWORK = process.env.NEAR_NETWORK || "near:testnet";
 const NEAR_RPC_URL = process.env.NEAR_RPC_URL;
 const XRPL_NETWORK = process.env.XRPL_NETWORK || "xrpl:1";
 const XRPL_WS_URL = process.env.XRPL_WS_URL;
+const STARKNET_NETWORK = process.env.STARKNET_NETWORK || STARKNET_SEPOLIA_CAIP2;
+const STARKNET_RPC_URL = process.env.STARKNET_RPC_URL;
 const CCD_NETWORK = process.env.CCD_NETWORK || CONCORDIUM_TESTNET_CAIP2;
 const CCD_GRPC_URL =
   process.env.CCD_GRPC_URL || getConcordiumGrpcUrl(CCD_NETWORK as Network);
@@ -297,6 +307,20 @@ if (process.env.NEAR_RELAYER_ACCOUNT_ID && process.env.NEAR_RELAYER_PRIVATE_KEY)
     rpcUrls: NEAR_RPC_URL ? { [NEAR_NETWORK]: NEAR_RPC_URL } : undefined,
   });
   console.info(`NEAR Facilitator relayer: ${process.env.NEAR_RELAYER_ACCOUNT_ID}`);
+}
+
+// Initialize the Starknet facilitator signer from its own funded account (optional).
+// That account is the announced extra.feePayer and pays the gas for every settlement.
+let starknetSigner: FacilitatorStarknetSigner | undefined;
+if (process.env.STARKNET_FACILITATOR_ADDRESS && process.env.STARKNET_FACILITATOR_PRIVATE_KEY) {
+  starknetSigner = toFacilitatorStarknetSigner(
+    new StarknetAccount({
+      provider: createStarknetProvider(STARKNET_NETWORK, STARKNET_RPC_URL),
+      address: process.env.STARKNET_FACILITATOR_ADDRESS,
+      signer: process.env.STARKNET_FACILITATOR_PRIVATE_KEY,
+    }),
+  );
+  console.info(`Starknet Facilitator account: ${process.env.STARKNET_FACILITATOR_ADDRESS}`);
 }
 
 let concordiumSigner: ReturnType<typeof toConcordiumFacilitatorSigner> | undefined;
@@ -562,6 +586,15 @@ if (process.env.XRPL_NETWORK) {
     ),
   );
   console.info(`XRPL facilitator enabled on ${XRPL_NETWORK} (payer-signed; no facilitator signer)`);
+}
+if (starknetSigner) {
+  facilitator.register(
+    STARKNET_NETWORK as Network,
+    new ExactStarknetFacilitatorScheme(
+      starknetSigner,
+      STARKNET_RPC_URL ? { rpcUrl: STARKNET_RPC_URL } : undefined,
+    ),
+  );
 }
 if (concordiumSigner) {
   facilitator.register(
@@ -893,6 +926,7 @@ app.get("/health", (req, res) => {
     stellarNetwork: stellarSigner ? STELLAR_NETWORK : "(not configured)",
     nearNetwork: nearSigner ? NEAR_NETWORK : "(not configured)",
     xrplNetwork: process.env.XRPL_NETWORK ? XRPL_NETWORK : "(not configured)",
+    starknetNetwork: starknetSigner ? STARKNET_NETWORK : "(not configured)",
     ccdNetwork: concordiumSigner ? CCD_NETWORK : "(not configured)",
     facilitator: "typescript",
     version: "2.0.0",
@@ -931,6 +965,7 @@ let server = app.listen(parseInt(PORT), () => {
 ║  Keeta Network: ${KEETA_NETWORK}                       ║
 ║  NEAR Network: ${NEAR_NETWORK}                         ║
 ║  XRPL Network: ${XRPL_NETWORK}                         ║
+║  Starknet Network: ${STARKNET_NETWORK}                 ║
 ║  CCD Network:  ${CCD_NETWORK}                          ║
 ║  EVM Address:  ${evmAccount.address}                   ║
 ║  AVM Address:  ${avmSigner ? avmSigner.getAddresses()[0] : "(not configured)"}
@@ -939,6 +974,7 @@ let server = app.listen(parseInt(PORT), () => {
 ║  Keeta Address: ${keetaSigner?.getAddresses()[0] || "(not configured)"} ║
 ║  Stellar Address: ${stellarSigner ? stellarSigner.address : "(not configured)"} ║
 ║  NEAR Address: ${process.env.NEAR_RELAYER_ACCOUNT_ID || "(not configured)"} ║
+║  Starknet Address: ${process.env.STARKNET_FACILITATOR_ADDRESS || "(not configured)"} ║
 ║  CCD Address:  ${concordiumSigner ? concordiumSigner.getAddress() : "(not configured)"} ║
 ║  Extensions:   bazaar                                  ║
 ║                                                        ║
