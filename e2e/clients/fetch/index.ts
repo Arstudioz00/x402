@@ -15,6 +15,8 @@ import { ExactSvmScheme } from "@x402/svm/exact/client";
 import { ExactSvmSchemeV1 } from "@x402/svm/v1";
 import { ExactAptosScheme } from "@x402/aptos/exact/client";
 import { Account, Ed25519PrivateKey, PrivateKey, PrivateKeyVariants } from "@aptos-labs/ts-sdk";
+import { createClientCasperSigner } from "@x402/casper";
+import { ExactCasperScheme } from "@x402/casper/exact/client";
 import { createClientHederaSigner, PrivateKey as HederaPrivateKey } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { ExactKeetaScheme } from "@x402/keeta/exact/client";
@@ -68,9 +70,9 @@ const uptoSchemeOptions: UptoEvmSchemeOptions | undefined = process.env.EVM_RPC_
   : undefined;
 const svmSchemeOptions = process.env.SVM_RPC_URL ? { rpcUrl: process.env.SVM_RPC_URL } : undefined;
 
-
 const ccdPrivateKey = process.env.CCD_PRIVATE_KEY;
 const ccdAddress = process.env.CCD_ADDRESS;
+const casperPrivateKey = process.env.CASPER_PRIVATE_KEY;
 /**
  * Parses the TVM private key accepted by e2e env fixtures.
  *
@@ -193,6 +195,13 @@ if (ccdPrivateKey && ccdAddress) {
     ),
   );
 }
+if (casperPrivateKey) {
+  const casperSigner = await createClientCasperSigner(
+    casperPrivateKey,
+    process.env.CASPER_PRIVATE_KEY_ALGORITHM === "secp256k1" ? 2 : 1, // Default to ED25519 if not specified
+  );
+  client.register("casper:*", new ExactCasperScheme(casperSigner));
+}
 if (aptosAccount) {
   client.register("aptos:*", new ExactAptosScheme(aptosAccount));
 }
@@ -227,9 +236,7 @@ if (process.env.XRPL_SEED) {
     xrplNetwork,
     new ExactXrplClientScheme(
       xrplSigner,
-      process.env.XRPL_WS_URL
-        ? { wsUrlByNetwork: { [xrplNetwork]: process.env.XRPL_WS_URL } }
-        : {},
+      process.env.XRPL_WS_URL ? { wsUrlByNetwork: { [xrplNetwork]: process.env.XRPL_WS_URL } } : {},
     ),
   );
 }
