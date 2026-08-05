@@ -660,6 +660,45 @@ function envFlagDefaultTrue(value: string | undefined): boolean {
   return !['0', 'false', 'no', 'off'].includes(value.toLowerCase());
 }
 
+/**
+ * Waits until Blockfrost's address-UTXO index reflects a just-settled Cardano
+ * transaction, so the next payment from the same wallet selects fresh UTXOs
+ * instead of an already-spent input. Polls the client address until a UTXO from
+ * `txHash` (the settlement's change output) appears. Best-effort: returns after
+ * `timeoutMs` even if not yet visible, so a Blockfrost hiccup never hard-fails
+ * the run.
+ */
+async function waitForCardanoWalletSettled(opts: {
+  addr: string;
+  txHash: string;
+  url: string;
+  projectId: string;
+  timeoutMs?: number;
+  intervalMs?: number;
+}): Promise<void> {
+  const { addr, txHash, url, projectId, timeoutMs = 60000, intervalMs = 3000 } = opts;
+  const deadline = Date.now() + timeoutMs;
+  verboseLog(`  ⏳ Waiting for Blockfrost to reflect settled tx ${txHash.slice(0, 12)}… on the wallet`);
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${url}/addresses/${addr}/utxos`, {
+        headers: { project_id: projectId },
+      });
+      if (res.ok) {
+        const utxos = (await res.json()) as Array<{ tx_hash?: string }>;
+        if (Array.isArray(utxos) && utxos.some(u => u.tx_hash === txHash)) {
+          verboseLog(`  ✅ Wallet reflects settled tx ${txHash.slice(0, 12)}…; proceeding`);
+          return;
+        }
+      }
+    } catch {
+      // Transient Blockfrost/network error — keep polling until the deadline.
+    }
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  }
+  verboseLog(`  ⚠️ Timed out waiting for Blockfrost to reflect ${txHash.slice(0, 12)}…; proceeding`);
+}
+
 function waitForChildProcess(child: ChildProcess, timeoutMs: number): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve(true);
@@ -730,6 +769,7 @@ async function runTest() {
   const serverKeetaAddress = process.env.SERVER_KEETA_ADDRESS;
   const serverStellarAddress = process.env.SERVER_STELLAR_ADDRESS;
   const serverTvmAddress = process.env.SERVER_TVM_ADDRESS;
+  const serverCardanoAddress = process.env.SERVER_CARDANO_ADDRESS;
   const serverNearAddress = process.env.SERVER_NEAR_ADDRESS;
   const serverXrplAddress = process.env.SERVER_XRPL_ADDRESS;
   const clientEvmPrivateKey = process.env.CLIENT_EVM_PRIVATE_KEY;
@@ -743,6 +783,7 @@ async function runTest() {
   const clientKeetaMnemonic = process.env.CLIENT_KEETA_MNEMONIC;
   const clientStellarPrivateKey = process.env.CLIENT_STELLAR_PRIVATE_KEY;
   const clientTvmPrivateKey = process.env.CLIENT_TVM_PRIVATE_KEY;
+  const clientCardanoMnemonic = process.env.CLIENT_CARDANO_MNEMONIC;
   const clientNearAccountId = process.env.CLIENT_NEAR_ACCOUNT_ID;
   const clientNearPrivateKey = process.env.CLIENT_NEAR_PRIVATE_KEY;
   const clientXrplSeed = process.env.CLIENT_XRPL_SEED;
@@ -844,6 +885,7 @@ async function runTest() {
   log(`   KEETA: ${networks.keeta.name} (${networks.keeta.caip2})`);
   log(`   STELLAR: ${networks.stellar.name} (${networks.stellar.caip2})`);
   log(`   TVM: ${networks.tvm.name} (${networks.tvm.caip2})`);
+  log(`   CARDANO: ${networks.cardano.name} (${networks.cardano.caip2})`);
   log(`   NEAR: ${networks.near.name} (${networks.near.caip2})`);
   log(`   XRPL: ${networks.xrpl.name} (${networks.xrpl.caip2})`);
 
@@ -905,6 +947,11 @@ async function runTest() {
       ['SERVER_TVM_ADDRESS', serverTvmAddress],
       ['CLIENT_TVM_PRIVATE_KEY', clientTvmPrivateKey],
       ['FACILITATOR_TVM_PRIVATE_KEY', facilitatorTvmPrivateKey],
+    ],
+    cardano: [
+      ['SERVER_CARDANO_ADDRESS', serverCardanoAddress],
+      ['CLIENT_CARDANO_MNEMONIC', clientCardanoMnemonic],
+      ['BLOCKFROST_PROJECT_ID', process.env.BLOCKFROST_PROJECT_ID],
     ],
     near: [
       ['SERVER_NEAR_ADDRESS', serverNearAddress],
@@ -1127,6 +1174,10 @@ async function runTest() {
     'TVM_PROVIDER',
     'TONAPI_API_KEY',
     'TONAPI_BASE_URL',
+    'CARDANO_MNEMONIC',
+    'CARDANO_NETWORK',
+    'BLOCKFROST_PROJECT_ID',
+    'BLOCKFROST_PREPROD_URL',
     'NEAR_NETWORK',
     'NEAR_RPC_URL',
     'NEAR_ACCOUNT_ID',
@@ -1198,6 +1249,7 @@ async function runTest() {
     depositTransaction?: string;
     refundTransaction?: string;
     network?: string;
+    payer?: string;
   }
 
   let testResults: DetailedTestResult[] = [];
@@ -1302,6 +1354,7 @@ async function runTest() {
         KEETA_NETWORK: networks.keeta.caip2,
         STELLAR_NETWORK: networks.stellar.caip2,
         TVM_NETWORK: networks.tvm.caip2,
+        CARDANO_NETWORK: networks.cardano.caip2,
         NEAR_NETWORK: networks.near.caip2,
         XRPL_NETWORK: networks.xrpl.caip2,
       },
@@ -1372,6 +1425,7 @@ async function runTest() {
       keetaClientMnemonic: clientKeetaMnemonic || '',
       stellarPrivateKey: clientStellarPrivateKey || '',
       tvmPrivateKey: clientTvmPrivateKey || '',
+      cardanoMnemonic: clientCardanoMnemonic || '',
       serverUrl: `http://localhost:${port}`,
       endpointPath: scenario.endpoint.path,
       evmNetwork: networks.evm.caip2,
@@ -1385,6 +1439,8 @@ async function runTest() {
       keetaNetwork: networks.keeta.caip2,
       tvmNetwork: networks.tvm.caip2,
       tvmRpcUrl: networks.tvm.rpcUrl,
+      cardanoNetwork: networks.cardano.caip2,
+      cardanoRpcUrl: networks.cardano.rpcUrl,
       nearAccountId: clientNearAccountId || '',
       nearPrivateKey: clientNearPrivateKey || '',
       nearNetwork: networks.near.caip2,
@@ -1557,6 +1613,7 @@ async function runTest() {
         error: result.error,
         transaction: result.payment_response?.transaction,
         network: result.payment_response?.network,
+        payer: result.payment_response?.payer,
       };
 
       if (result.success) {
@@ -1624,6 +1681,7 @@ async function runTest() {
     const facilitatorSupportsKeeta = facilitatorConfig?.protocolFamilies?.includes('keeta') ?? false;
     const facilitatorSupportsStellar = facilitatorConfig?.protocolFamilies?.includes('stellar') ?? false;
     const facilitatorSupportsTvm = facilitatorConfig?.protocolFamilies?.includes('tvm') ?? false;
+    const facilitatorSupportsCardano = facilitatorConfig?.protocolFamilies?.includes('cardano') ?? false;
     const facilitatorSupportsNear = facilitatorConfig?.protocolFamilies?.includes('near') ?? false;
     const facilitatorSupportsXrpl = facilitatorConfig?.protocolFamilies?.includes('xrpl') ?? false;
 
@@ -1645,6 +1703,9 @@ async function runTest() {
       keetaPayTo: facilitatorSupportsKeeta ? (serverKeetaAddress || '') : '',
       stellarPayTo: facilitatorSupportsStellar ? (serverStellarAddress || '') : '',
       tvmPayTo: facilitatorSupportsTvm ? (serverTvmAddress || '') : '',
+      cardanoPayTo: facilitatorSupportsCardano ? (serverCardanoAddress || '') : '',
+      cardanoAsset: process.env.SERVER_CARDANO_ASSET,
+      cardanoAmount: process.env.SERVER_CARDANO_AMOUNT,
       nearPayTo: facilitatorSupportsNear ? (serverNearAddress || '') : '',
       nearAsset: process.env.SERVER_NEAR_ASSET,
       nearAmount: process.env.SERVER_NEAR_AMOUNT,
@@ -1693,6 +1754,7 @@ async function runTest() {
         const tn = nextTestNumber();
         const isEvm = scenario.protocolFamily === 'evm';
         const isAvm = scenario.protocolFamily === 'avm';
+        const isCardano = scenario.protocolFamily === 'cardano';
         const resourceKeys = getScenarioResourceKeys(scenario, evmResourceKeyContext);
 
         const runScenario = async (): Promise<DetailedTestResult> => {
@@ -1780,6 +1842,26 @@ async function runTest() {
             // sends from the same account (fundClientForRevoke). Without this,
             // the two can collide on the same nonce on load-balanced RPCs.
             await new Promise(resolve => setTimeout(resolve, 1500));
+          } else if (isCardano) {
+            // All Cardano tests pay from the same client wallet, and the signer
+            // always selects utxos[0]. The settlement is confirmed on-chain (the
+            // facilitator awaits confirmation), but Blockfrost's address-UTXO
+            // index lags the block, so a fixed pause can still let the next test
+            // reselect the just-spent input (BadInputsUTxO). Instead, wait
+            // deterministically until Blockfrost reflects this settlement on the
+            // wallet before the next payment.
+            const projectId = process.env.BLOCKFROST_PROJECT_ID;
+            if (result.transaction && result.payer && projectId) {
+              await waitForCardanoWalletSettled({
+                addr: result.payer,
+                txHash: result.transaction,
+                url: networks.cardano.rpcUrl,
+                projectId,
+              });
+            } else {
+              // No settled tx to wait on (e.g. the test failed) — short fallback pause.
+              await new Promise(resolve => setTimeout(resolve, 20000));
+            }
           }
 
           return result;

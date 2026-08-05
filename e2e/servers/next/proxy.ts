@@ -13,6 +13,7 @@ import { ExactNearScheme } from "@x402/near/exact/server";
 import type { XrplAssetTransferMethod } from "@x402/xrpl";
 import { ExactXrplScheme } from "@x402/xrpl/exact/server";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
+import { ExactCardanoScheme } from "@x402/cardano/exact/server";
 import { ExactTvmScheme } from "@x402/tvm/exact/server";
 import { ExactAvmScheme } from "@x402/avm/exact/server";
 import { ExactConcordiumScheme } from "@x402/concordium/exact/server";
@@ -29,6 +30,7 @@ export const APTOS_PAYEE_ADDRESS = process.env.APTOS_PAYEE_ADDRESS as string;
 export const HEDERA_PAYEE_ADDRESS = process.env.HEDERA_PAYEE_ADDRESS as string | undefined;
 export const KEETA_PAYEE_ADDRESS = process.env.KEETA_PAYEE_ADDRESS as string | undefined;
 export const STELLAR_PAYEE_ADDRESS = process.env.STELLAR_PAYEE_ADDRESS as string | undefined;
+export const CARDANO_PAYEE_ADDRESS = process.env.CARDANO_PAYEE_ADDRESS as string | undefined;
 export const TVM_PAYEE_ADDRESS = process.env.TVM_PAYEE_ADDRESS as string | undefined;
 export const EVM_NETWORK = (process.env.EVM_NETWORK || "eip155:84532") as `${string}:${string}`;
 export const SVM_NETWORK = (process.env.SVM_NETWORK ||
@@ -40,9 +42,20 @@ export const HEDERA_NETWORK = (process.env.HEDERA_NETWORK ||
   "hedera:testnet") as `${string}:${string}`;
 export const HEDERA_ASSET = process.env.HEDERA_ASSET ?? "0.0.0"; // 0.0.0 = HBAR or 0.0.429274 for USDC testnet
 export const HEDERA_AMOUNT = process.env.HEDERA_AMOUNT ?? "100000"; // price in smallest units (tinybars or token decimals), defaults to 0.001 HBAR or 0.1 USDC
-export const KEETA_NETWORK = (process.env.KEETA_NETWORK || KEETA_TESTNET_CAIP2) as `${string}:${string}`;
+export const KEETA_NETWORK = (process.env.KEETA_NETWORK ||
+  KEETA_TESTNET_CAIP2) as `${string}:${string}`;
 export const STELLAR_NETWORK = (process.env.STELLAR_NETWORK ||
   "stellar:testnet") as `${string}:${string}`;
+export const CARDANO_NETWORK = (process.env.CARDANO_NETWORK ||
+  "cardano:preprod") as `${string}:${string}`;
+// Asset the Cardano endpoints charge in; defaults to lovelace (tADA) so the e2e
+// is faucet-fundable. Set CARDANO_ASSET to a `policyId.assetNameHex` unit to run
+// the same endpoints against a native token.
+export const CARDANO_ASSET = process.env.CARDANO_ASSET || "lovelace";
+export const CARDANO_AMOUNT = process.env.CARDANO_AMOUNT || "5000000";
+// Canonical block inclusion is the bar for the e2e: the spec default of 1 would
+// make every Cardano scenario wait an extra ~20s block for no added signal.
+export const CARDANO_CONFIRMATION_POLICY = { l1Confirmations: 0 };
 export const TVM_NETWORK = (process.env.TVM_NETWORK || "tvm:-3") as `${string}:${string}`;
 export const NEAR_PAYEE_ADDRESS = process.env.NEAR_PAYEE_ADDRESS as string | undefined;
 export const NEAR_NETWORK = (process.env.NEAR_NETWORK || "near:testnet") as `${string}:${string}`;
@@ -101,10 +114,18 @@ if (!facilitatorUrl) {
 }
 
 // Create facilitator clients (mock facilitator as fallback for startup validation)
-const facilitatorClients = [new HTTPFacilitatorClient({ url: facilitatorUrl })];
+// Cardano settles on ~20-second blocks, so its `settle()` cannot finish inside
+// the 30s facilitator-client default. Raising the ceiling costs nothing on the
+// fast chains — they still return as soon as they are done.
+const FACILITATOR_TIMEOUT_MS = 180_000;
+const facilitatorClients = [
+  new HTTPFacilitatorClient({ url: facilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+];
 const mockFacilitatorUrl = process.env.MOCK_FACILITATOR_URL;
 if (mockFacilitatorUrl) {
-  facilitatorClients.push(new HTTPFacilitatorClient({ url: mockFacilitatorUrl }));
+  facilitatorClients.push(
+    new HTTPFacilitatorClient({ url: mockFacilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+  );
 }
 
 // Create x402 resource server with builder pattern (cleaner!)
@@ -146,6 +167,9 @@ if (KEETA_PAYEE_ADDRESS) {
 }
 if (STELLAR_PAYEE_ADDRESS) {
   server.register("stellar:*", new ExactStellarScheme());
+}
+if (CARDANO_PAYEE_ADDRESS) {
+  server.register("cardano:*", new ExactCardanoScheme({ inMemoryStore: {} }));
 }
 if (TVM_PAYEE_ADDRESS) {
   server.register("tvm:*", new ExactTvmScheme());
@@ -391,32 +415,120 @@ export const proxy = paymentProxy(
       : {}),
     ...(KEETA_PAYEE_ADDRESS
       ? {
-        "/api/exact/keeta": {
-          accepts: {
-            payTo: KEETA_PAYEE_ADDRESS,
-            scheme: "exact",
-            price: "$0.001",
-            network: KEETA_NETWORK,
-          },
-          extensions: {
-            ...declareDiscoveryExtension({
-              output: {
-                example: {
-                  message: "Protected Keeta endpoint accessed successfully",
-                  timestamp: "2024-01-01T00:00:00Z",
-                },
-                schema: {
-                  properties: {
-                    message: { type: "string" },
-                    timestamp: { type: "string" },
+          "/api/exact/keeta": {
+            accepts: {
+              payTo: KEETA_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: KEETA_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Keeta endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
                   },
-                  required: ["message", "timestamp"],
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
                 },
-              },
-            }),
+              }),
+            },
           },
-        },
-      }
+        }
+      : {}),
+    ...(CARDANO_PAYEE_ADDRESS
+      ? {
+          "/api/exact/cardano": {
+            accepts: {
+              payTo: CARDANO_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: { amount: CARDANO_AMOUNT, asset: CARDANO_ASSET },
+              network: CARDANO_NETWORK,
+              extra: { confirmationPolicy: CARDANO_CONFIRMATION_POLICY },
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
+    ...(STELLAR_PAYEE_ADDRESS
+      ? {
+          "/api/exact/stellar": {
+            accepts: {
+              payTo: STELLAR_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: STELLAR_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+      : {}),
+    ...(TVM_PAYEE_ADDRESS
+      ? {
+          "/api/exact/tvm": {
+            accepts: {
+              payTo: TVM_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: TVM_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected TVM endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
       : {}),
     ...(NEAR_PAYEE_ADDRESS
       ? {
@@ -665,6 +777,7 @@ export const config = {
     "/api/exact/xrpl/ticketSequence",
     "/api/exact/ccd",
     "/api/exact/stellar",
+    "/api/exact/cardano",
     "/api/exact/tvm",
     "/api/exact/evm/permit2/proxy",
     "/api/exact/evm/permit2-eip2612GasSponsoring/proxy",

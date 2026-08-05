@@ -21,6 +21,8 @@ import { ExactKeetaScheme } from "@x402/keeta/exact/client";
 import { toClientKeetaSigner, KEETA_TESTNET_CAIP2, ClientKeetaSigner } from "@x402/keeta";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { createEd25519Signer, Ed25519Signer } from "@x402/stellar";
+import { ExactCardanoScheme } from "@x402/cardano/exact/client";
+import { toClientCardanoSigner } from "@x402/cardano";
 import { ExactTvmScheme } from "@x402/tvm/exact/client";
 import { toClientTvmSigner, TVM_PROVIDER_TONAPI, TVM_PROVIDER_TONCENTER } from "@x402/tvm";
 import { createClientNearSigner, type ClientNearSignerConfig } from "@x402/near";
@@ -146,6 +148,21 @@ if (process.env.STELLAR_PRIVATE_KEY) {
   stellarSigner = createEd25519Signer(process.env.STELLAR_PRIVATE_KEY);
 }
 
+// Initialize Cardano signer if a mnemonic and Blockfrost connection are provided
+let cardanoSigner: ReturnType<typeof toClientCardanoSigner> | undefined;
+if (process.env.CARDANO_MNEMONIC) {
+  cardanoSigner = toClientCardanoSigner({
+    mnemonic: process.env.CARDANO_MNEMONIC,
+    network: process.env.CARDANO_NETWORK || "cardano:preprod",
+    provider: {
+      blockfrost: {
+        baseUrl: process.env.BLOCKFROST_PREPROD_URL as string,
+        projectId: process.env.BLOCKFROST_PROJECT_ID as string,
+      },
+    },
+  });
+}
+
 // Initialize AVM signer if key is provided
 let avmSigner: ReturnType<typeof toClientAvmSigner> | undefined;
 if (process.env.AVM_PRIVATE_KEY) {
@@ -204,6 +221,9 @@ if (keetaSigner) {
 }
 if (stellarSigner) {
   client.register("stellar:*", new ExactStellarScheme(stellarSigner));
+}
+if (cardanoSigner) {
+  client.register("cardano:*", new ExactCardanoScheme(cardanoSigner));
 }
 if (avmSigner) {
   client.register("algorand:*", new ExactAvmClientScheme(avmSigner));

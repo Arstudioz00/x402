@@ -11,6 +11,8 @@ import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { KEETA_TESTNET_CAIP2 } from "@x402/keeta";
 import { ExactKeetaScheme } from "@x402/keeta/exact/server";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
+import { ExactCardanoScheme } from "@x402/cardano/exact/server";
+import { issueMasumiRequirements, toMasumiSellerSigner } from "@x402/cardano";
 import { ExactTvmScheme } from "@x402/tvm/exact/server";
 import { ExactNearScheme } from "@x402/near/exact/server";
 import type { XrplAssetTransferMethod } from "@x402/xrpl";
@@ -43,6 +45,7 @@ const APTOS_NETWORK = (process.env.APTOS_NETWORK || "aptos:2") as `${string}:${s
 const HEDERA_NETWORK = (process.env.HEDERA_NETWORK || "hedera:testnet") as `${string}:${string}`;
 const KEETA_NETWORK = (process.env.KEETA_NETWORK || KEETA_TESTNET_CAIP2) as `${string}:${string}`;
 const STELLAR_NETWORK = (process.env.STELLAR_NETWORK || "stellar:testnet") as `${string}:${string}`;
+const CARDANO_NETWORK = (process.env.CARDANO_NETWORK || "cardano:preprod") as `${string}:${string}`;
 const TVM_NETWORK = (process.env.TVM_NETWORK || "tvm:-3") as `${string}:${string}`;
 const CCD_NETWORK = (process.env.CCD_NETWORK || "ccd:4221332d34e1694168c2a0c0b3fd0f27") as `${string}:${string}`;
 const CCD_PAYEE_ADDRESS = process.env.CCD_PAYEE_ADDRESS as string | undefined;
@@ -55,6 +58,100 @@ const APTOS_PAYEE_ADDRESS = process.env.APTOS_PAYEE_ADDRESS as string;
 const HEDERA_PAYEE_ADDRESS = process.env.HEDERA_PAYEE_ADDRESS as string | undefined;
 const KEETA_PAYEE_ADDRESS = process.env.KEETA_PAYEE_ADDRESS as string | undefined;
 const STELLAR_PAYEE_ADDRESS = process.env.STELLAR_PAYEE_ADDRESS as string | undefined;
+const CARDANO_PAYEE_ADDRESS = process.env.CARDANO_PAYEE_ADDRESS as string | undefined;
+// Asset the Cardano endpoints charge in. Defaults to lovelace (tADA) so the e2e
+// is faucet-fundable; set CARDANO_ASSET to a `policyId.assetNameHex` unit (e.g.
+// getDefaultUsdmAsset(CARDANO_NETWORK)) to run the same methods against a native
+// token. CARDANO_AMOUNT is in the asset's smallest unit and must clear the
+// masumi escrow's min-UTXO when paying lovelace.
+const CARDANO_ASSET = process.env.CARDANO_ASSET || "lovelace";
+const CARDANO_AMOUNT = process.env.CARDANO_AMOUNT || "5000000";
+// Script (assetTransferMethod=script) fixture: a minimal always-succeeds Plutus
+// V3 validator and its enterprise (preprod/preview) script address. The
+// facilitator reconstructs this address from the script in `extra` and verifies
+// it equals payTo (see the cardano package's scriptAddress tests for derivation).
+const CARDANO_SCRIPT_CODE = "4d01000033222220051200120011";
+const CARDANO_SCRIPT_ADDRESS = "addr_test1wp8l7eylksmjas7ypzm0q35dwnjdxxvsfn0z0lflqzgs55stpd682";
+// Shared bazaar discovery extension reused by the Cardano method endpoints.
+const CARDANO_DISCOVERY = declareDiscoveryExtension({
+  output: {
+    example: {
+      message: "Protected Cardano endpoint accessed successfully",
+      timestamp: "2024-01-01T00:00:00Z",
+    },
+    schema: {
+      properties: {
+        message: { type: "string" },
+        timestamp: { type: "string" },
+      },
+      required: ["message", "timestamp"],
+    },
+  },
+});
+// How long a Cardano payment stays valid. The Masumi client anchors the tx TTL
+// to pay_by_time, and the facilitator refuses a TTL further ahead than
+// maxTimeoutSeconds, so pay_by_time cannot exceed issuance + this value.
+const CARDANO_MAX_TIMEOUT_SECONDS = 600;
+// Canonical block inclusion is the bar for the e2e: the spec default of 1 would
+// make every Cardano scenario wait an extra ~20s block for no added signal.
+const CARDANO_CONFIRMATION_POLICY = { l1Confirmations: 0 };
+// The seller signs the Masumi terms with its selling wallet. The escrow pays
+// this address, so a real deployment MUST set CARDANO_SELLER_MNEMONIC; the
+// well-known test phrase below only keeps the e2e endpoint self-contained. The
+// key needs no funds — it only authorizes the terms.
+const CARDANO_TEST_SELLER_MNEMONIC =
+  "test test test test test test test test test test test junk";
+const CARDANO_SELLER = CARDANO_PAYEE_ADDRESS
+  ? toMasumiSellerSigner({
+      mnemonic: process.env.CARDANO_SELLER_MNEMONIC || CARDANO_TEST_SELLER_MNEMONIC,
+      network: CARDANO_NETWORK,
+    })
+  : undefined;
+/**
+ * Issues one Masumi offer. A spec-conformant Masumi 402 carries a request
+ * commitment and a seller signature over termsDigest, so it must be issued
+ * rather than hand-written, and each issuance draws a fresh sellerNonce.
+ *
+ * The lock deadlines clear the spec's minimum intervals with margin: pay_by +
+ * 5min <= submit_result, submit_result + 15min <= unlock, unlock + 15min <=
+ * dispute, and submit_result at least 15min past the issuer's clock.
+ *
+ * @returns The issued requirements: payTo (the escrow address), the price, and
+ *   the `extra` block carrying the commitment, terms and authorization.
+ */
+const issueCardanoMasumiOffer = async () => {
+  const payByMs = Date.now() + CARDANO_MAX_TIMEOUT_SECONDS * 1000;
+  return issueMasumiRequirements({
+    network: CARDANO_NETWORK,
+    asset: CARDANO_ASSET,
+    amount: CARDANO_AMOUNT,
+    maxTimeoutSeconds: CARDANO_MAX_TIMEOUT_SECONDS,
+    sellerAddress: CARDANO_SELLER!.sellerAddress,
+    signTerms: CARDANO_SELLER!.signTerms,
+    commitment: [
+      {
+        name: "parameters",
+        canonicalization: "jcs",
+        mediaType: "application/json",
+        content: { endpoint: "/exact/cardano/masumi" },
+      },
+    ],
+    // Each deadline clears its minimum by 5 minutes rather than landing exactly
+    // on it: `submitResultTime` also has to be 15 minutes past the issuer's own
+    // clock, and a fixture sitting on that boundary fails on the milliseconds
+    // spent issuing.
+    payByTime: payByMs.toString(),
+    submitResultTime: (payByMs + 10 * 60_000).toString(),
+    unlockTime: (payByMs + 30 * 60_000).toString(),
+    externalDisputeUnlockTime: (payByMs + 50 * 60_000).toString(),
+    settlementPolicy: "l1",
+    confirmationPolicy: CARDANO_CONFIRMATION_POLICY,
+  });
+};
+// The offer currently on the wire. termsDigest binds to exactly one settled
+// transaction, so an offer is one-shot: a second payer under the same terms is
+// a replay the facilitator refuses. Re-issued per unpaid request below.
+let CARDANO_MASUMI_REQUIREMENTS = CARDANO_SELLER ? await issueCardanoMasumiOffer() : undefined;
 const TVM_PAYEE_ADDRESS = process.env.TVM_PAYEE_ADDRESS as string | undefined;
 const NEAR_NETWORK = (process.env.NEAR_NETWORK || "near:testnet") as `${string}:${string}`;
 const NEAR_PAYEE_ADDRESS = process.env.NEAR_PAYEE_ADDRESS as string | undefined;
@@ -104,10 +201,18 @@ if (!facilitatorUrl) {
 const app = express();
 
 // Create facilitator clients (mock facilitator as fallback for startup validation)
-const facilitatorClients = [new HTTPFacilitatorClient({ url: facilitatorUrl })];
+// Cardano settles on ~20-second blocks, so its `settle()` cannot finish inside
+// the 30s facilitator-client default. Raising the ceiling costs nothing on the
+// fast chains — they still return as soon as they are done.
+const FACILITATOR_TIMEOUT_MS = 180_000;
+const facilitatorClients = [
+  new HTTPFacilitatorClient({ url: facilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+];
 const mockFacilitatorUrl = process.env.MOCK_FACILITATOR_URL;
 if (mockFacilitatorUrl) {
-  facilitatorClients.push(new HTTPFacilitatorClient({ url: mockFacilitatorUrl }));
+  facilitatorClients.push(
+    new HTTPFacilitatorClient({ url: mockFacilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+  );
 }
 
 // Create x402 resource server
@@ -149,6 +254,9 @@ if (KEETA_PAYEE_ADDRESS) {
 }
 if (STELLAR_PAYEE_ADDRESS) {
   server.register("stellar:*", new ExactStellarScheme());
+}
+if (CARDANO_PAYEE_ADDRESS) {
+  server.register("cardano:*", new ExactCardanoScheme({ inMemoryStore: {} }));
 }
 if (TVM_PAYEE_ADDRESS) {
   server.register("tvm:*", new ExactTvmScheme());
@@ -253,6 +361,33 @@ app.use("/exact/stellar", (req, res, next) => {
 });
 
 /**
+ * Pre-middleware guard for optional Cardano endpoint
+ * Returns 501 Not Implemented if Cardano is not configured
+ */
+app.use("/exact/cardano", (req, res, next) => {
+  if (!CARDANO_PAYEE_ADDRESS) {
+    return res.status(501).json({
+      error: "Cardano payments not configured",
+      message: "CARDANO_PAYEE_ADDRESS environment variable is not set",
+    });
+  }
+  next();
+});
+
+/**
+ * Re-issues the Masumi offer ahead of each unpaid request, so two clients
+ * hitting this endpoint never share a termsDigest. A request carrying
+ * PAYMENT-SIGNATURE is the paid retry of an offer the client was already
+ * quoted and must be matched against that same offer, so it is left alone.
+ */
+app.use("/exact/cardano/masumi", async (req, _res, next) => {
+  if (CARDANO_SELLER && !req.headers["payment-signature"]) {
+    CARDANO_MASUMI_REQUIREMENTS = await issueCardanoMasumiOffer();
+  }
+  next();
+});
+
+/**
  * Pre-middleware guard for optional TVM endpoint
  * Returns 501 Not Implemented if TVM is not configured
  */
@@ -278,32 +413,32 @@ app.use(
       // Route-specific payment configuration
       ...(AVM_PAYEE_ADDRESS
         ? {
-            "GET /exact/avm": {
-              accepts: {
-                payTo: AVM_PAYEE_ADDRESS,
-                scheme: "exact",
-                price: "$0.001",
-                network: AVM_NETWORK,
-              },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
-                  },
-                }),
-              },
+          "GET /exact/avm": {
+            accepts: {
+              payTo: AVM_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: AVM_NETWORK,
             },
-          }
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
         : {}),
       ...(CCD_PAYEE_ADDRESS
         ? {
@@ -442,93 +577,93 @@ app.use(
       },
       ...(APTOS_PAYEE_ADDRESS
         ? {
-            "GET /exact/aptos": {
-              accepts: {
-                payTo: APTOS_PAYEE_ADDRESS,
-                scheme: "exact",
-                price: "$0.001",
-                network: APTOS_NETWORK,
-              },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
-                  },
-                }),
-              },
+          "GET /exact/aptos": {
+            accepts: {
+              payTo: APTOS_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: APTOS_NETWORK,
             },
-          }
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
         : {}),
       ...(HEDERA_PAYEE_ADDRESS
         ? {
-            "GET /exact/hedera": {
-              accepts: {
-                payTo: HEDERA_PAYEE_ADDRESS,
-                scheme: "exact",
-                price: {
-                  amount: HEDERA_AMOUNT,
-                  asset: HEDERA_ASSET,
-                },
-                network: HEDERA_NETWORK,
+          "GET /exact/hedera": {
+            accepts: {
+              payTo: HEDERA_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: {
+                amount: HEDERA_AMOUNT,
+                asset: HEDERA_ASSET,
               },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected Hedera endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
-                  },
-                }),
-              },
+              network: HEDERA_NETWORK,
             },
-          }
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Hedera endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
         : {}),
       ...(KEETA_PAYEE_ADDRESS
         ? {
-            "GET /exact/keeta": {
-              accepts: {
-                payTo: KEETA_PAYEE_ADDRESS,
-                scheme: "exact",
-                price: "$0.001",
-                network: KEETA_NETWORK,
-              },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected Keeta endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
-                  },
-                }),
-              },
+          "GET /exact/keeta": {
+            accepts: {
+              payTo: KEETA_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: KEETA_NETWORK,
             },
-          }
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Keeta endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
         : {}),
       // Permit2 endpoint for ERC-20 approval gas sponsoring (no EIP-2612)
       "GET /exact/evm/permit2-erc20ApprovalGasSponsoring": {
@@ -674,61 +809,130 @@ app.use(
       },
       ...(STELLAR_PAYEE_ADDRESS
         ? {
-            "GET /exact/stellar": {
-              accepts: {
-                payTo: STELLAR_PAYEE_ADDRESS!,
-                scheme: "exact",
-                price: "$0.001",
-                network: STELLAR_NETWORK,
-              },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected Stellar endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
-                  },
-                }),
-              },
+          "GET /exact/stellar": {
+            accepts: {
+              payTo: STELLAR_PAYEE_ADDRESS!,
+              scheme: "exact",
+              price: "$0.001",
+              network: STELLAR_NETWORK,
             },
-          }
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected Stellar endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
+                  },
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
         : {}),
       ...(TVM_PAYEE_ADDRESS
         ? {
-            "GET /exact/tvm": {
-              accepts: {
-                payTo: TVM_PAYEE_ADDRESS,
-                scheme: "exact",
-                price: "$0.001",
-                network: TVM_NETWORK,
-              },
-              extensions: {
-                ...declareDiscoveryExtension({
-                  output: {
-                    example: {
-                      message: "Protected TVM endpoint accessed successfully",
-                      timestamp: "2024-01-01T00:00:00Z",
-                    },
-                    schema: {
-                      properties: {
-                        message: { type: "string" },
-                        timestamp: { type: "string" },
-                      },
-                      required: ["message", "timestamp"],
-                    },
+          "GET /exact/tvm": {
+            accepts: {
+              payTo: TVM_PAYEE_ADDRESS,
+              scheme: "exact",
+              price: "$0.001",
+              network: TVM_NETWORK,
+            },
+            extensions: {
+              ...declareDiscoveryExtension({
+                output: {
+                  example: {
+                    message: "Protected TVM endpoint accessed successfully",
+                    timestamp: "2024-01-01T00:00:00Z",
                   },
-                }),
+                  schema: {
+                    properties: {
+                      message: { type: "string" },
+                      timestamp: { type: "string" },
+                    },
+                    required: ["message", "timestamp"],
+                  },
+                },
+              }),
+            },
+          },
+        }
+        : {}),
+      ...(CARDANO_PAYEE_ADDRESS
+        ? {
+          // One endpoint per Cardano assetTransferMethod. The asset is a config
+          // axis (CARDANO_ASSET), not a separate endpoint, so the same three
+          // methods run unchanged against tADA or a native token.
+          "GET /exact/cardano/default": {
+            accepts: {
+              payTo: CARDANO_PAYEE_ADDRESS!,
+              scheme: "exact",
+              price: { amount: CARDANO_AMOUNT, asset: CARDANO_ASSET },
+              network: CARDANO_NETWORK,
+              extra: {
+                assetTransferMethod: "default",
+                confirmationPolicy: CARDANO_CONFIRMATION_POLICY,
               },
             },
-          }
+            extensions: { ...CARDANO_DISCOVERY },
+          },
+          "GET /exact/cardano/masumi": {
+            accepts: {
+              // Locks into the vested_pay escrow (Web3CardanoV2). payTo is the
+              // escrow script address the verifier re-derives from the
+              // deployment parameters — it is never hand-supplied. For a
+              // native-token lock the escrow output also carries structural
+              // lovelace (min-UTXO + collateral) the client computes itself.
+              payTo: CARDANO_MASUMI_REQUIREMENTS!.payTo,
+              scheme: "exact",
+              price: {
+                amount: CARDANO_MASUMI_REQUIREMENTS!.amount,
+                asset: CARDANO_MASUMI_REQUIREMENTS!.asset,
+              },
+              network: CARDANO_NETWORK,
+              maxTimeoutSeconds: CARDANO_MAX_TIMEOUT_SECONDS,
+              // Carries the request commitment, the seller-signed terms, the
+              // CIP-8 authorization over termsDigest and the compatibility
+              // identifier. A getter, because the middleware reads it per
+              // request and the pre-middleware above rotates the offer between
+              // 402s; the paid retry sees the same block it was quoted, since
+              // regenerating it would change termsDigest.
+              get extra() {
+                return CARDANO_MASUMI_REQUIREMENTS!.extra;
+              },
+            },
+            extensions: { ...CARDANO_DISCOVERY },
+          },
+          "GET /exact/cardano/script": {
+            accepts: {
+              // payTo is the script address the facilitator reconstructs from
+              // the script descriptor below and verifies it matches.
+              payTo: CARDANO_SCRIPT_ADDRESS,
+              scheme: "exact",
+              price: { amount: CARDANO_AMOUNT, asset: CARDANO_ASSET },
+              network: CARDANO_NETWORK,
+              extra: {
+                assetTransferMethod: "script",
+                confirmationPolicy: CARDANO_CONFIRMATION_POLICY,
+                script: { type: "plutusV3", code: CARDANO_SCRIPT_CODE },
+                // Optional inline datum (CBOR hex) attached to the payTo output.
+                // A real contract declares whatever datum it needs; the client
+                // attaches it verbatim and the facilitator does not verify it.
+                // Here the always-succeeds validator ignores it — this only
+                // demonstrates the wiring. `d8799f182aff` = Constr 0 [42].
+                datum: "d8799f182aff",
+              },
+            },
+            extensions: { ...CARDANO_DISCOVERY },
+          },
+        }
         : {}),
       ...(NEAR_PAYEE_ADDRESS
         ? {
@@ -976,6 +1180,29 @@ if (STELLAR_PAYEE_ADDRESS) {
 }
 
 /**
+ * Protected Cardano endpoint - requires payment to access
+ *
+ * This endpoint demonstrates a resource protected by x402 payment middleware for Cardano.
+ * Clients must provide a valid payment signature to access this endpoint.
+ * Note: 501 check is handled by pre-middleware guard above.
+ */
+if (CARDANO_PAYEE_ADDRESS) {
+  app.get(
+    [
+      "/exact/cardano/default",
+      "/exact/cardano/masumi",
+      "/exact/cardano/script",
+    ],
+    (req, res) => {
+      res.json({
+        message: "Protected Cardano endpoint accessed successfully",
+        timestamp: new Date().toISOString(),
+      });
+    },
+  );
+}
+
+/**
  * Protected TVM endpoint - requires payment to access
  *
  * This endpoint demonstrates a resource protected by x402 payment middleware for TVM.
@@ -1053,6 +1280,7 @@ app.listen(parseInt(PORT), () => {
 ║  Aptos Network: ${APTOS_NETWORK}                       ║
 ║  Hedera Network: ${HEDERA_NETWORK}                     ║
 ║  Stellar Network: ${STELLAR_NETWORK}║
+║  Cardano Network: ${CARDANO_NETWORK}║
 ║  TVM Network: ${TVM_NETWORK}║
 ║  CCD Network:  ${CCD_NETWORK}                          ║
 ║  AVM Payee:    ${AVM_PAYEE_ADDRESS || "(not configured)"}
@@ -1063,6 +1291,7 @@ app.listen(parseInt(PORT), () => {
 ║  Keeta Payee:  ${KEETA_PAYEE_ADDRESS || "(not configured)"}
 ║  CCD Payee:    ${CCD_PAYEE_ADDRESS || "(not configured)"}
 ║  Stellar Payee: ${STELLAR_PAYEE_ADDRESS || "(not configured)"}
+║  Cardano Payee: ${CARDANO_PAYEE_ADDRESS || "(not configured)"}
 ║  TVM Payee: ${TVM_PAYEE_ADDRESS || "(not configured)"}
 ║                                                        ║
 ║  Endpoints:                                            ║
@@ -1080,6 +1309,9 @@ app.listen(parseInt(PORT), () => {
 ║  • GET  /exact/hedera                         (Hedera)        ║
 ║  • GET  /exact/keeta                           (Keeta)        ║
 ║  • GET  /exact/stellar                        (Stellar)       ║
+║  • GET  /exact/cardano/default                (Cardano)       ║
+║  • GET  /exact/cardano/masumi                 (Cardano)       ║
+║  • GET  /exact/cardano/script                 (Cardano)       ║
 ║  • GET  /exact/tvm                            (TVM)           ║
 ║  • GET  /health                (no payment required)       ║
 ║  • POST /close                 (shutdown server)           ║

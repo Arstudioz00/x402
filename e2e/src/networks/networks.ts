@@ -6,7 +6,7 @@
  */
 
 export type NetworkMode = 'testnet' | 'mainnet';
-export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'keeta' | 'near' | 'stellar' | 'ccd' | 'tvm' | 'xrpl';
+export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'keeta' | 'near' | 'stellar' | 'ccd' | 'tvm' | 'xrpl' | 'cardano';
 
 export type NetworkConfig = {
   name: string;
@@ -25,6 +25,7 @@ export type NetworkSet = {
   stellar: NetworkConfig;
   ccd: NetworkConfig;
   tvm: NetworkConfig;
+  cardano: NetworkConfig;
   near: NetworkConfig;
   xrpl: NetworkConfig;
 };
@@ -80,6 +81,11 @@ const NETWORK_SETS: Record<NetworkMode, NetworkSet> = {
       name: 'TON Testnet',
       caip2: 'tvm:-3',
       rpcUrl: process.env.TONCENTER_TESTNET_BASE_URL || 'https://testnet.toncenter.com',
+    },
+    cardano: {
+      name: 'Cardano Preprod',
+      caip2: 'cardano:preprod',
+      rpcUrl: process.env.BLOCKFROST_PREPROD_URL || 'https://cardano-preprod.blockfrost.io/api/v0',
     },
     near: {
       name: 'NEAR Testnet',
@@ -140,6 +146,11 @@ const NETWORK_SETS: Record<NetworkMode, NetworkSet> = {
       caip2: 'tvm:-239',
       rpcUrl: process.env.TONCENTER_MAINNET_BASE_URL || 'https://toncenter.com',
     },
+    cardano: {
+      name: 'Cardano Mainnet',
+      caip2: 'cardano:mainnet',
+      rpcUrl: process.env.BLOCKFROST_MAINNET_URL || 'https://cardano-mainnet.blockfrost.io/api/v0',
+    },
     near: {
       name: 'NEAR',
       caip2: 'near:mainnet',
@@ -184,7 +195,7 @@ export function resolveEvmPermit2Asset(networks: NetworkSet): string {
  * Get network config for a protocol family in a given mode
  *
  * @param mode - 'testnet' or 'mainnet'
- * @param protocolFamily - 'evm', 'svm', 'avm', 'aptos', 'hedera', 'near', 'stellar', 'ccd', 'tvm', or 'xrpl'
+ * @param protocolFamily - 'evm', 'svm', 'avm', 'aptos', 'hedera', 'near', 'stellar', 'ccd', 'tvm', 'xrpl', or 'cardano'
  * @returns NetworkConfig for the specified protocol
  */
 export function getNetworkForProtocol(
@@ -202,6 +213,6 @@ export function getNetworkForProtocol(
  */
 export function getNetworkModeDescription(mode: NetworkMode): string {
   const set = NETWORK_SETS[mode];
-  const networks = [set.evm.name, set.svm.name, set.avm.name, set.aptos.name, set.hedera.name, set.keeta.name, set.near.name, set.stellar.name, set.ccd.name, set.tvm.name, set.xrpl.name];
+  const networks = [set.evm.name, set.svm.name, set.avm.name, set.aptos.name, set.hedera.name, set.keeta.name, set.near.name, set.stellar.name, set.ccd.name, set.tvm.name, set.xrpl.name, set.cardano.name];
   return networks.join(' + ');
 }

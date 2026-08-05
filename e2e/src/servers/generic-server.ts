@@ -137,6 +137,14 @@ export class GenericServerProxy extends BaseProxy implements ServerProxy {
         TVM_NETWORK: config.networks.tvm.caip2,
         TVM_PAYEE_ADDRESS: config.tvmPayTo,
 
+        // Cardano network config
+        CARDANO_NETWORK: config.networks.cardano.caip2,
+        CARDANO_PAYEE_ADDRESS: config.cardanoPayTo,
+        // Only forwarded when set, so the servers keep their lovelace defaults.
+        ...(config.cardanoAsset !== undefined ? { CARDANO_ASSET: config.cardanoAsset } : {}),
+        ...(config.cardanoAmount !== undefined ? { CARDANO_AMOUNT: config.cardanoAmount } : {}),
+        BLOCKFROST_PROJECT_ID: process.env.BLOCKFROST_PROJECT_ID || '',
+        BLOCKFROST_PREPROD_URL: config.networks.cardano.rpcUrl,
         // NEAR network config
         NEAR_NETWORK: config.networks.near.caip2,
         NEAR_RPC_URL: config.networks.near.rpcUrl,

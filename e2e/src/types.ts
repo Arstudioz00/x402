@@ -1,6 +1,6 @@
 import type { NetworkSet } from './networks/networks';
 
-export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'keeta' | 'near' | 'stellar' | 'ccd' | 'tvm' | 'xrpl';
+export type ProtocolFamily = 'evm' | 'svm' | 'avm' | 'aptos' | 'hedera' | 'keeta' | 'near' | 'stellar' | 'ccd' | 'tvm' | 'xrpl' | 'cardano';
 export type Transport = 'http' | 'mcp';
 export type PaymentScheme = 'exact' | 'upto' | 'batch-settlement';
 export type AssetTransferMethod = 'eip3009' | 'permit2' | 'sequence' | 'ticketSequence';
@@ -88,6 +88,7 @@ export interface ClientConfig {
   keetaClientMnemonic: string;
   stellarPrivateKey: string;
   tvmPrivateKey: string;
+  cardanoMnemonic: string;
   serverUrl: string;
   endpointPath: string;
   evmNetwork: string;
@@ -101,6 +102,8 @@ export interface ClientConfig {
   keetaNetwork: string;
   tvmNetwork: string;
   tvmRpcUrl: string;
+  cardanoNetwork: string;
+  cardanoRpcUrl: string;
   nearAccountId: string;
   nearPrivateKey: string;
   nearNetwork: string;
@@ -124,6 +127,9 @@ export interface ServerConfig {
   keetaPayTo: string;
   stellarPayTo: string;
   tvmPayTo: string;
+  cardanoPayTo: string;
+  cardanoAsset?: string;
+  cardanoAmount?: string;
   nearPayTo: string;
   nearAsset?: string;
   nearAmount?: string;

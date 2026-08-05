@@ -163,6 +163,13 @@
       "protocolFamily": "stellar"
     },
     {
+      "path": "/api/exact/cardano",
+      "method": "GET",
+      "description": "Cardano endpoint using proxy middleware",
+      "requiresPayment": true,
+      "protocolFamily": "cardano"
+    },
+    {
       "path": "/api/exact/tvm",
       "method": "GET",
       "description": "TVM endpoint using proxy middleware",
@@ -287,6 +294,13 @@
       "protocolFamily": "stellar"
     },
     {
+      "path": "/api/exact/cardano/withx402",
+      "method": "GET",
+      "description": "Cardano endpoint using withX402 wrapper",
+      "requiresPayment": true,
+      "protocolFamily": "cardano"
+    },
+    {
       "path": "/api/health",
       "method": "GET",
       "description": "Health check endpoint",
@@ -308,6 +322,8 @@
       "HEDERA_PAYEE_ADDRESS",
       "KEETA_PAYEE_ADDRESS",
       "STELLAR_PAYEE_ADDRESS",
+      "CARDANO_PAYEE_ADDRESS",
+      "BLOCKFROST_PROJECT_ID",
       "TVM_PAYEE_ADDRESS",
       "TVM_NETWORK",
       "NEAR_PAYEE_ADDRESS",

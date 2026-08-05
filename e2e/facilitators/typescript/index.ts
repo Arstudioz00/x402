@@ -37,7 +37,11 @@ import { ExactEvmScheme } from "@x402/evm/exact/facilitator";
 import { UptoEvmScheme } from "@x402/evm/upto/facilitator";
 import { ExactEvmSchemeV1 } from "@x402/evm/exact/v1/facilitator";
 import { NETWORKS as EVM_V1_NETWORKS } from "@x402/evm/v1";
-import { BAZAAR, extractDiscoveryInfo, type DiscoveryResource } from "@x402/extensions/bazaar";
+import {
+  BAZAAR,
+  extractDiscoveryInfo,
+  type DiscoveryResource,
+} from "@x402/extensions/bazaar";
 import {
   EIP2612_GAS_SPONSORING,
   createErc20ApprovalGasSponsoringExtension,
@@ -61,9 +65,15 @@ import {
   createEd25519Signer,
   type FacilitatorStellarSigner,
 } from "@x402/stellar";
-import { toFacilitatorKeetaSigner, KEETA_TESTNET_CAIP2, FacilitatorKeetaSigner } from "@x402/keeta";
+import {
+  toFacilitatorKeetaSigner,
+  KEETA_TESTNET_CAIP2,
+  FacilitatorKeetaSigner,
+} from "@x402/keeta";
 import { ExactKeetaScheme } from "@x402/keeta/exact/facilitator";
 import { ExactStellarScheme } from "@x402/stellar/exact/facilitator";
+import { toFacilitatorCardanoSigner } from "@x402/cardano";
+import { ExactCardanoScheme } from "@x402/cardano/exact/facilitator";
 import {
   CONCORDIUM_TESTNET_CAIP2,
   getConcordiumGrpcUrl,
@@ -114,6 +124,7 @@ const AVM_NETWORK =
 const HEDERA_NETWORK = process.env.HEDERA_NETWORK || "hedera:testnet";
 const KEETA_NETWORK = process.env.KEETA_NETWORK || KEETA_TESTNET_CAIP2;
 const STELLAR_NETWORK = process.env.STELLAR_NETWORK || "stellar:testnet";
+const CARDANO_NETWORK = process.env.CARDANO_NETWORK || "cardano:preprod";
 const TVM_NETWORK = process.env.TVM_NETWORK || "tvm:-3";
 const NEAR_NETWORK = process.env.NEAR_NETWORK || "near:testnet";
 const NEAR_RPC_URL = process.env.NEAR_RPC_URL;
@@ -148,6 +159,7 @@ console.log(`🌐 AVM Network: ${AVM_NETWORK}`);
 console.log(`🌐 Hedera Network: ${HEDERA_NETWORK}`);
 console.log(`🌐 Keeta Network: ${KEETA_NETWORK}`);
 console.log(`🌐 Stellar Network: ${STELLAR_NETWORK}`);
+console.log(`🌐 Cardano Network: ${CARDANO_NETWORK}`);
 console.log(`🌐 TVM Network: ${TVM_NETWORK}`);
 console.log(`🌐 CCD Network: ${CCD_NETWORK}`);
 console.log(`🌐 CCD gRPC URL: ${CCD_GRPC_URL}`);
@@ -179,7 +191,8 @@ console.info(`EVM Facilitator account: ${evmAccount.address}`);
 
 // Dedicated receiver authorizer for the batch-settlement scheme (falls back to EVM_PRIVATE_KEY)
 const receiverAuthorizerPrivateKey =
-  process.env.EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY ?? process.env.EVM_PRIVATE_KEY;
+  process.env.EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY ??
+  process.env.EVM_PRIVATE_KEY;
 const authorizerAccount = privateKeyToAccount(
   receiverAuthorizerPrivateKey as `0x${string}`,
 );
@@ -265,22 +278,46 @@ if (process.env.STELLAR_PRIVATE_KEY) {
   console.info(`Stellar Facilitator account: ${stellarSigner.address}`);
 }
 
+let cardanoSigner: ReturnType<typeof toFacilitatorCardanoSigner> | undefined;
+if (process.env.BLOCKFROST_PROJECT_ID) {
+  cardanoSigner = toFacilitatorCardanoSigner({
+    mnemonic: process.env.CARDANO_MNEMONIC,
+    network: CARDANO_NETWORK,
+    provider: {
+      blockfrost: {
+        baseUrl: process.env.BLOCKFROST_PREPROD_URL as string,
+        projectId: process.env.BLOCKFROST_PROJECT_ID as string,
+      },
+    },
+    awaitConfirmation: true,
+    validatePhase1Transaction: async () => undefined,
+  });
+  console.info(
+    `Cardano Facilitator account: ${cardanoSigner.getAddresses()[0] ?? "(provider-only, no wallet)"}`,
+  );
+}
+
 // Initialize the TVM highload signer from private key (optional)
 let tvmSigner: FacilitatorHighloadV3Signer | undefined;
 if (process.env.TVM_PRIVATE_KEY) {
-  const tvmConfig = HighloadV3Config.fromPrivateKey(process.env.TVM_PRIVATE_KEY, {
-    provider: TVM_PROVIDER,
-    apiKey:
-      TVM_PROVIDER === TVM_PROVIDER_TONAPI
-        ? process.env.TONAPI_API_KEY
-        : process.env.TONCENTER_API_KEY,
-    providerBaseUrl:
-      TVM_PROVIDER === TVM_PROVIDER_TONAPI
-        ? process.env.TONAPI_BASE_URL
-        : process.env.TONCENTER_BASE_URL,
-  });
+  const tvmConfig = HighloadV3Config.fromPrivateKey(
+    process.env.TVM_PRIVATE_KEY,
+    {
+      provider: TVM_PROVIDER,
+      apiKey:
+        TVM_PROVIDER === TVM_PROVIDER_TONAPI
+          ? process.env.TONAPI_API_KEY
+          : process.env.TONCENTER_API_KEY,
+      providerBaseUrl:
+        TVM_PROVIDER === TVM_PROVIDER_TONAPI
+          ? process.env.TONAPI_BASE_URL
+          : process.env.TONCENTER_BASE_URL,
+    },
+  );
   tvmSigner = toFacilitatorTvmSigner({ [TVM_NETWORK]: tvmConfig });
-  console.info(`TVM Facilitator account: ${tvmSigner.getAddressesForNetwork(TVM_NETWORK)[0]}`);
+  console.info(
+    `TVM Facilitator account: ${tvmSigner.getAddressesForNetwork(TVM_NETWORK)[0]}`,
+  );
 }
 
 // Initialize the NEAR facilitator (relayer) signer from account + key (optional)
@@ -407,7 +444,8 @@ function extractPayloadAction(paymentPayload: PaymentPayload): string {
 }
 
 // Minimal ABI fragment for reading channel state from the BatchSettlement contract
-const BATCH_SETTLEMENT_ADDRESS = "0x4020e07E964De72a79367828c9C6140fcaE00003" as const;
+const BATCH_SETTLEMENT_ADDRESS =
+  "0x4020e07E964De72a79367828c9C6140fcaE00003" as const;
 const channelsAbi = [
   {
     type: "function",
@@ -435,7 +473,11 @@ async function readChannelBalance(channelId: `0x${string}`): Promise<bigint> {
 async function waitForChannelDepositConfirmed(
   channelId: `0x${string}`,
   expectedMinBalance: bigint,
-  options: { initialDelayMs?: number; maxDelayMs?: number; timeoutMs?: number } = {},
+  options: {
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+    timeoutMs?: number;
+  } = {},
 ): Promise<void> {
   const initialDelayMs = options.initialDelayMs ?? 250;
   const maxDelayMs = options.maxDelayMs ?? 4_000;
@@ -475,8 +517,12 @@ async function waitForChannelDepositConfirmed(
 async function waitForBatchSettlementDepositConfirmed(
   extra: Record<string, unknown> | undefined,
 ): Promise<void> {
-  const channelId = typeof extra?.channelId === "string" ? (extra.channelId as `0x${string}`) : undefined;
-  const balanceStr = typeof extra?.balance === "string" ? extra.balance : undefined;
+  const channelId =
+    typeof extra?.channelId === "string"
+      ? (extra.channelId as `0x${string}`)
+      : undefined;
+  const balanceStr =
+    typeof extra?.balance === "string" ? extra.balance : undefined;
 
   if (!channelId || !balanceStr) {
     console.warn(
@@ -489,7 +535,9 @@ async function waitForBatchSettlementDepositConfirmed(
   try {
     expectedMinBalance = BigInt(balanceStr);
   } catch {
-    console.warn(`⏳ deposit confirm: unparseable balance ${balanceStr}, skipping wait`);
+    console.warn(
+      `⏳ deposit confirm: unparseable balance ${balanceStr}, skipping wait`,
+    );
     return;
   }
 
@@ -548,6 +596,12 @@ if (stellarSigner) {
     new ExactStellarScheme([stellarSigner]),
   );
 }
+if (cardanoSigner) {
+  facilitator.register(
+    CARDANO_NETWORK as Network,
+    new ExactCardanoScheme(cardanoSigner, { inMemorySettlementStoreMaxEntries: 4096 }),
+  );
+}
 if (tvmSigner) {
   facilitator.register(TVM_NETWORK as Network, new ExactTvmScheme(tvmSigner));
 }
@@ -569,7 +623,6 @@ if (concordiumSigner) {
     new ExactConcordiumScheme({ signer: concordiumSigner }),
   );
 }
-
 
 const erc20ApprovalSigner = {
   ...evmSigner,
@@ -644,13 +697,13 @@ facilitator
       verifiedPayments.set(paymentHash, Date.now());
 
       // Hook 2: Extract and catalog bazaar discovery info
-        const discovered = extractDiscoveryInfo(
-          context.paymentPayload,
-          context.requirements,
-        );
-        if (discovered) {
-          const action =
-            "toolName" in discovered ? discovered.toolName : discovered.method;
+      const discovered = extractDiscoveryInfo(
+        context.paymentPayload,
+        context.requirements,
+      );
+      if (discovered) {
+        const action =
+          "toolName" in discovered ? discovered.toolName : discovered.method;
         if (!action) {
           return;
         }
@@ -891,6 +944,7 @@ app.get("/health", (req, res) => {
     hederaNetwork: hederaSigner ? HEDERA_NETWORK : "(not configured)",
     keetaNetwork: process.env.KEETA_FACILITATOR_MNEMONIC ? KEETA_NETWORK : "(not configured)",
     stellarNetwork: stellarSigner ? STELLAR_NETWORK : "(not configured)",
+    cardanoNetwork: cardanoSigner ? CARDANO_NETWORK : "(not configured)",
     nearNetwork: nearSigner ? NEAR_NETWORK : "(not configured)",
     xrplNetwork: process.env.XRPL_NETWORK ? XRPL_NETWORK : "(not configured)",
     ccdNetwork: concordiumSigner ? CCD_NETWORK : "(not configured)",
@@ -938,6 +992,7 @@ let server = app.listen(parseInt(PORT), () => {
 ║  Hedera Address: ${process.env.HEDERA_ACCOUNT_ID || "(not configured)"} ║
 ║  Keeta Address: ${keetaSigner?.getAddresses()[0] || "(not configured)"} ║
 ║  Stellar Address: ${stellarSigner ? stellarSigner.address : "(not configured)"} ║
+║  Cardano Address: ${cardanoSigner ? cardanoSigner.getAddresses()[0] : "(not configured)"} ║
 ║  NEAR Address: ${process.env.NEAR_RELAYER_ACCOUNT_ID || "(not configured)"} ║
 ║  CCD Address:  ${concordiumSigner ? concordiumSigner.getAddress() : "(not configured)"} ║
 ║  Extensions:   bazaar                                  ║

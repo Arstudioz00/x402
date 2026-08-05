@@ -11,6 +11,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { KEETA_TESTNET_CAIP2 } from "@x402/keeta";
 import { ExactKeetaScheme } from "@x402/keeta/exact/server";
 import { ExactStellarScheme } from "@x402/stellar/exact/server";
+import { ExactCardanoScheme } from "@x402/cardano/exact/server";
 import { ExactTvmScheme } from "@x402/tvm/exact/server";
 import { ExactAvmScheme } from "@x402/avm/exact/server";
 import { ExactNearScheme } from "@x402/near/exact/server";
@@ -44,6 +45,10 @@ const AVM_NETWORK = (process.env.AVM_NETWORK ||
   "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe") as `${string}:${string}`;
 const KEETA_NETWORK = (process.env.KEETA_NETWORK || KEETA_TESTNET_CAIP2) as `${string}:${string}`;
 const STELLAR_NETWORK = (process.env.STELLAR_NETWORK || "stellar:testnet") as `${string}:${string}`;
+const CARDANO_NETWORK = (process.env.CARDANO_NETWORK || "cardano:preprod") as `${string}:${string}`;
+// Canonical block inclusion is the bar for the e2e: the spec default of 1 would
+// make every Cardano scenario wait an extra ~20s block for no added signal.
+const CARDANO_CONFIRMATION_POLICY = { l1Confirmations: 0 };
 const TVM_NETWORK = (process.env.TVM_NETWORK || "tvm:-3") as `${string}:${string}`;
 const NEAR_NETWORK = (process.env.NEAR_NETWORK || "near:testnet") as `${string}:${string}`;
 const XRPL_NETWORK = (process.env.XRPL_NETWORK || "xrpl:1") as `${string}:${string}`;
@@ -57,6 +62,12 @@ const HEDERA_PAYEE_ADDRESS = process.env.HEDERA_PAYEE_ADDRESS as string | undefi
 const KEETA_PAYEE_ADDRESS = process.env.KEETA_PAYEE_ADDRESS as string | undefined;
 const AVM_PAYEE_ADDRESS = process.env.AVM_PAYEE_ADDRESS as string;
 const STELLAR_PAYEE_ADDRESS = process.env.STELLAR_PAYEE_ADDRESS as string | undefined;
+const CARDANO_PAYEE_ADDRESS = process.env.CARDANO_PAYEE_ADDRESS as string | undefined;
+// Asset the Cardano endpoint charges in; defaults to lovelace (tADA) so the e2e
+// is faucet-fundable. Set CARDANO_ASSET to a `policyId.assetNameHex` unit to run
+// the same endpoint against a native token.
+const CARDANO_ASSET = process.env.CARDANO_ASSET || "lovelace";
+const CARDANO_AMOUNT = process.env.CARDANO_AMOUNT || "5000000";
 const TVM_PAYEE_ADDRESS = process.env.TVM_PAYEE_ADDRESS as string | undefined;
 const NEAR_PAYEE_ADDRESS = process.env.NEAR_PAYEE_ADDRESS as string | undefined;
 const NEAR_ASSET = process.env.NEAR_ASSET as string | undefined;
@@ -122,10 +133,18 @@ if (!facilitatorUrl) {
 const app = new Hono();
 
 // Create facilitator clients (mock facilitator as fallback for startup validation)
-const facilitatorClients = [new HTTPFacilitatorClient({ url: facilitatorUrl })];
+// Cardano settles on ~20-second blocks, so its `settle()` cannot finish inside
+// the 30s facilitator-client default. Raising the ceiling costs nothing on the
+// fast chains — they still return as soon as they are done.
+const FACILITATOR_TIMEOUT_MS = 180_000;
+const facilitatorClients = [
+  new HTTPFacilitatorClient({ url: facilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+];
 const mockFacilitatorUrl = process.env.MOCK_FACILITATOR_URL;
 if (mockFacilitatorUrl) {
-  facilitatorClients.push(new HTTPFacilitatorClient({ url: mockFacilitatorUrl }));
+  facilitatorClients.push(
+    new HTTPFacilitatorClient({ url: mockFacilitatorUrl, timeoutMs: FACILITATOR_TIMEOUT_MS }),
+  );
 }
 
 // Create x402 resource server with builder pattern (cleaner!)
@@ -167,6 +186,9 @@ if (KEETA_PAYEE_ADDRESS) {
 }
 if (STELLAR_PAYEE_ADDRESS) {
   x402Server.register("stellar:*", new ExactStellarScheme());
+}
+if (CARDANO_PAYEE_ADDRESS) {
+  x402Server.register("cardano:*", new ExactCardanoScheme({ inMemoryStore: {} }));
 }
 if (TVM_PAYEE_ADDRESS) {
   x402Server.register("tvm:*", new ExactTvmScheme());
@@ -294,6 +316,23 @@ app.use("/exact/tvm", async (c, next) => {
       {
         error: "TVM payments not configured",
         message: "TVM_PAYEE_ADDRESS environment variable is not set",
+      },
+      501,
+    );
+  }
+  await next();
+});
+
+/**
+ * Pre-middleware guard for optional Cardano endpoint
+ * Returns 501 Not Implemented if Cardano is not configured
+ */
+app.use("/exact/cardano", async (c, next) => {
+  if (!CARDANO_PAYEE_ADDRESS) {
+    return c.json(
+      {
+        error: "Cardano payments not configured",
+        message: "CARDANO_PAYEE_ADDRESS environment variable is not set",
       },
       501,
     );
@@ -798,6 +837,36 @@ app.use(
             },
           }
         : {}),
+      ...(CARDANO_PAYEE_ADDRESS
+        ? {
+            "GET /exact/cardano": {
+              accepts: {
+                payTo: CARDANO_PAYEE_ADDRESS!,
+                scheme: "exact",
+                price: { amount: CARDANO_AMOUNT, asset: CARDANO_ASSET },
+                network: CARDANO_NETWORK,
+                extra: { confirmationPolicy: CARDANO_CONFIRMATION_POLICY },
+              },
+              extensions: {
+                ...declareDiscoveryExtension({
+                  output: {
+                    example: {
+                      message: "Protected Cardano endpoint accessed successfully",
+                      timestamp: "2024-01-01T00:00:00Z",
+                    },
+                    schema: {
+                      properties: {
+                        message: { type: "string" },
+                        timestamp: { type: "string" },
+                      },
+                      required: ["message", "timestamp"],
+                    },
+                  },
+                }),
+              },
+            },
+          }
+        : {}),
       ...(NEAR_PAYEE_ADDRESS
         ? {
             "GET /exact/near": {
@@ -1090,6 +1159,22 @@ if (XRPL_PAYEE_ADDRESS) {
 }
 
 /**
+ * Protected Cardano endpoint - requires payment to access
+ *
+ * This endpoint demonstrates a resource protected by x402 payment middleware for Cardano.
+ * Clients must provide a valid payment signature to access this endpoint.
+ * Note: 501 check is handled by pre-middleware guard above.
+ */
+if (CARDANO_PAYEE_ADDRESS) {
+  app.get("/exact/cardano", c => {
+    return c.json({
+      message: "Protected Cardano endpoint accessed successfully",
+      timestamp: new Date().toISOString(),
+    });
+  });
+}
+
+/**
  * Health check endpoint - no payment required
  *
  * Used to verify the server is running and responsive.
@@ -1137,6 +1222,7 @@ console.log(`
 ║  Hedera Network: ${HEDERA_NETWORK}                      ║
 ║  Keeta Network:  ${KEETA_NETWORK}                       ║
 ║  Stellar Network: ${STELLAR_NETWORK}                    ║
+║  Cardano Network: ${CARDANO_NETWORK}                    ║
 ║  NEAR Network:   ${NEAR_NETWORK}                        ║
 ║  XRPL Network:   ${XRPL_NETWORK}                        ║
 ║  CCD Network:    ${CCD_NETWORK}                          ║
@@ -1148,6 +1234,7 @@ console.log(`
 ║  Keeta Payee:    ${KEETA_PAYEE_ADDRESS || "(not configured)"}
 ║  CCD Payee:      ${CCD_PAYEE_ADDRESS || "(not configured)"}
 ║  Stellar Payee:  ${STELLAR_PAYEE_ADDRESS || "(not configured)"}
+║  Cardano Payee:  ${CARDANO_PAYEE_ADDRESS || "(not configured)"}
 ║  NEAR Payee:     ${NEAR_PAYEE_ADDRESS || "(not configured)"}
 ║  XRPL Payee:     ${XRPL_PAYEE_ADDRESS || "(not configured)"}
 ║                                                        ║
@@ -1163,6 +1250,7 @@ console.log(`
 ║  • GET  /exact/keeta                          (Keeta)         ║
 ║  • GET  /exact/ccd                            (CCD)           ║
 ║  • GET  /exact/stellar                        (Stellar)       ║
+║  • GET  /exact/cardano                        (Cardano)       ║
 ║  • GET  /exact/near                           (NEAR)          ║
 ║  • GET  /exact/xrpl/sequence                  (XRPL Sequence) ║
 ║  • GET  /exact/xrpl/ticketSequence            (XRPL Ticket)   ║

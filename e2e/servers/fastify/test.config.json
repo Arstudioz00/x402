@@ -184,6 +184,13 @@
       "protocolFamily": "stellar"
     },
     {
+      "path": "/exact/cardano",
+      "method": "GET",
+      "description": "Protected endpoint requiring payment on Cardano network",
+      "requiresPayment": true,
+      "protocolFamily": "cardano"
+    },
+    {
       "path": "/exact/tvm",
       "method": "GET",
       "description": "Protected endpoint requiring payment on TVM network",
@@ -237,6 +244,8 @@
       "HEDERA_PAYEE_ADDRESS",
       "KEETA_PAYEE_ADDRESS",
       "STELLAR_PAYEE_ADDRESS",
+      "CARDANO_PAYEE_ADDRESS",
+      "BLOCKFROST_PROJECT_ID",
       "TVM_PAYEE_ADDRESS",
       "TVM_NETWORK",
       "EVM_RECEIVER_AUTHORIZER_PRIVATE_KEY",
