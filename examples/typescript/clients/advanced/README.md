@@ -1,6 +1,6 @@
 # Advanced x402 Client Examples
 
-Advanced patterns for x402 TypeScript clients demonstrating builder pattern registration, payment lifecycle hooks, and network preferences.
+Advanced patterns for x402 TypeScript clients demonstrating builder pattern registration, payment lifecycle hooks, network preferences, and recipient screening (`onBeforePaymentCreation` → abort on a bad `payTo`).
 
 ```typescript
 import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
@@ -124,6 +124,7 @@ Each example demonstrates a specific advanced pattern:
 | `builder-pattern` | `pnpm dev:builder-pattern` | Fine-grained network registration |
 | `hooks` | `pnpm dev:hooks` | Payment lifecycle hooks |
 | `preferred-network` | `pnpm dev:preferred-network` | Client-side network preferences |
+| `screen-recipient` | `pnpm dev:screen-recipient` | Screen the recipient (`payTo`) before paying; abort a bad address |
 
 ## Testing the Examples
 
