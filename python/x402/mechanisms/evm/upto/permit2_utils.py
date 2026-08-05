@@ -43,6 +43,7 @@ from ..constants import (  # noqa: E402
     ERR_UPTO_NETWORK_MISMATCH,
     ERR_UPTO_SETTLEMENT_EXCEEDS_AMOUNT,
     ERR_UPTO_TRANSACTION_FAILED,
+    ERR_UPTO_TRANSFER_EVENT_MISMATCH,
     ERR_UPTO_UNAUTHORIZED_FACILITATOR,
     PERMIT2_ADDRESS,
     SCHEME_UPTO,
@@ -54,6 +55,7 @@ from ..constants import (  # noqa: E402
 )
 from ..data_suffix import resolve_data_suffix  # noqa: E402
 from ..erc6492 import parse_erc6492_signature  # noqa: E402
+from ..exact.eip3009_utils import verify_eip3009_transfer_event  # noqa: E402
 
 # Reuse exact's allowance verification and settle error mapping
 from ..exact.permit2_utils import (  # noqa: E402
@@ -467,6 +469,27 @@ def _simulate_upto_verification(
     return None
 
 
+def _upto_transfer_event_mismatch(
+    receipt: Any, permit2_payload: UptoPermit2Payload, settlement_amount: int
+) -> bool:
+    """Whether a successful receipt lacks the expected ERC-20 Transfer event.
+
+    Receipt status only proves the tx did not revert; a deflationary or
+    misbehaving token could still settle while the payee received less (or
+    nothing). Expects the actual settlement amount (not the permitted max).
+    """
+    if receipt.logs is None:
+        return False
+    auth = permit2_payload.permit2_authorization
+    return not verify_eip3009_transfer_event(
+        receipt.logs,
+        to_checksum_address(auth.permitted.token),
+        from_address=to_checksum_address(auth.from_address),
+        to=to_checksum_address(auth.witness.to),
+        value=settlement_amount,
+    )
+
+
 def settle_upto_permit2(
     signer: FacilitatorEvmSigner,
     payload: PaymentPayload,
@@ -651,6 +674,15 @@ def _settle_upto_direct(
                 payer=payer,
             )
 
+        if _upto_transfer_event_mismatch(receipt, permit2_payload, settlement_amount):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_UPTO_TRANSFER_EVENT_MISMATCH,
+                transaction=tx_hash,
+                network=network,
+                payer=payer,
+            )
+
         return SettleResponse(
             success=True,
             transaction=tx_hash,
@@ -721,6 +753,15 @@ def _settle_upto_with_eip2612(
                 payer=payer,
             )
 
+        if _upto_transfer_event_mismatch(receipt, permit2_payload, settlement_amount):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_UPTO_TRANSFER_EVENT_MISMATCH,
+                transaction=tx_hash,
+                network=network,
+                payer=payer,
+            )
+
         return SettleResponse(
             success=True,
             transaction=tx_hash,
@@ -771,6 +812,15 @@ def _settle_upto_with_erc20_approval(
             return SettleResponse(
                 success=False,
                 error_reason=ERR_UPTO_TRANSACTION_FAILED,
+                transaction=settle_tx_hash,
+                network=network,
+                payer=payer,
+            )
+
+        if _upto_transfer_event_mismatch(receipt, permit2_payload, settlement_amount):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_UPTO_TRANSFER_EVENT_MISMATCH,
                 transaction=settle_tx_hash,
                 network=network,
                 payer=payer,

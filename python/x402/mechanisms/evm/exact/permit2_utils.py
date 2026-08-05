@@ -37,6 +37,7 @@ from ..constants import (  # noqa: E402
     ERR_PERMIT2_RECIPIENT_MISMATCH,
     ERR_PERMIT2_TOKEN_MISMATCH,
     ERR_TRANSACTION_FAILED,
+    ERR_TRANSFER_EVENT_MISMATCH,
     ERR_UNSUPPORTED_SCHEME,
     PERMIT2_ADDRESS,
     PERMIT2_WITNESS_TYPES,
@@ -63,6 +64,7 @@ from ..utils import (  # noqa: E402
     normalize_address,
 )
 from ..verify import verify_typed_data_strict  # noqa: E402
+from .eip3009_utils import verify_eip3009_transfer_event  # noqa: E402
 
 
 def create_permit2_payload(
@@ -396,6 +398,25 @@ def _verify_permit2_allowance(
     )
 
 
+def _transfer_event_mismatch(receipt: Any, permit2_payload: ExactPermit2Payload) -> bool:
+    """Whether a successful receipt lacks the expected ERC-20 Transfer event.
+
+    Receipt status only proves the tx did not revert; a deflationary or
+    misbehaving token could still settle while the payee received less (or
+    nothing). Mirrors the eip3009 settle path (and its logs-present guard).
+    """
+    if receipt.logs is None:
+        return False
+    auth = permit2_payload.permit2_authorization
+    return not verify_eip3009_transfer_event(
+        receipt.logs,
+        to_checksum_address(auth.permitted.token),
+        from_address=to_checksum_address(auth.from_address),
+        to=to_checksum_address(auth.witness.to),
+        value=int(auth.permitted.amount),
+    )
+
+
 def settle_permit2(
     signer: FacilitatorEvmSigner,
     payload: PaymentPayload,
@@ -527,6 +548,15 @@ def _settle_permit2_direct(
                 payer=payer,
             )
 
+        if _transfer_event_mismatch(receipt, permit2_payload):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_TRANSFER_EVENT_MISMATCH,
+                transaction=tx_hash,
+                network=network,
+                payer=payer,
+            )
+
         return SettleResponse(
             success=True,
             transaction=tx_hash,
@@ -594,6 +624,15 @@ def _settle_permit2_with_eip2612(
                 payer=payer,
             )
 
+        if _transfer_event_mismatch(receipt, permit2_payload):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_TRANSFER_EVENT_MISMATCH,
+                transaction=tx_hash,
+                network=network,
+                payer=payer,
+            )
+
         return SettleResponse(
             success=True,
             transaction=tx_hash,
@@ -642,6 +681,15 @@ def _settle_permit2_with_erc20_approval(
             return SettleResponse(
                 success=False,
                 error_reason=ERR_TRANSACTION_FAILED,
+                transaction=settle_tx_hash,
+                network=network,
+                payer=payer,
+            )
+
+        if _transfer_event_mismatch(receipt, permit2_payload):
+            return SettleResponse(
+                success=False,
+                error_reason=ERR_TRANSFER_EVENT_MISMATCH,
                 transaction=settle_tx_hash,
                 network=network,
                 payer=payer,

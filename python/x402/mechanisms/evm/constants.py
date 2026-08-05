@@ -364,6 +364,7 @@ ERR_UPTO_NETWORK_MISMATCH = "invalid_upto_evm_network_mismatch"
 ERR_UPTO_AMOUNT_EXCEEDS_PERMITTED = "upto_amount_exceeds_permitted"
 ERR_UPTO_UNAUTHORIZED_FACILITATOR = "upto_unauthorized_facilitator"
 ERR_UPTO_TRANSACTION_FAILED = "invalid_upto_evm_transaction_failed"
+ERR_UPTO_TRANSFER_EVENT_MISMATCH = "invalid_upto_evm_transfer_event_mismatch"
 ERR_UPTO_FAILED_TO_GET_NETWORK_CONFIG = "invalid_upto_evm_failed_to_get_network_config"
 ERR_ERC20_APPROVAL_BROADCAST_FAILED = "erc20_approval_broadcast_failed"
 
