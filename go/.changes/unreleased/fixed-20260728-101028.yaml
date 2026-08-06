@@ -1,0 +1,3 @@
+kind: fixed
+body: Limited buffered HTTP response bodies to 4 MiB in Go payment and facilitator clients.
+time: 2026-07-28T10:10:28+09:00

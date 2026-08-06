@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	x402 "github.com/x402-foundation/x402/go/v2"
+	"github.com/x402-foundation/x402/go/v2/internal/httpbody"
 	"github.com/x402-foundation/x402/go/v2/types"
 )
 
@@ -223,7 +224,7 @@ func (t *PaymentRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 	}
 
 	// Read response body for V1 support
-	body, err := io.ReadAll(resp.Body)
+	body, err := httpbody.ReadAll(resp.Body)
 	resp.Body.Close()
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response body: %w", err)
@@ -381,7 +382,7 @@ func (t *PaymentRoundTripper) tryPaymentRequiredHooks(
 		}
 
 		authHeaders := responseHeaders(authResp)
-		authBody, err := io.ReadAll(authResp.Body)
+		authBody, err := httpbody.ReadAll(authResp.Body)
 		authResp.Body.Close()
 		if err != nil {
 			return nil, headers, body, false, fmt.Errorf("failed to read auth retry body: %w", err)
