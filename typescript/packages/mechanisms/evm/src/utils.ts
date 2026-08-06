@@ -1,3 +1,4 @@
+import type { Network, SettleResponse } from "@x402/core/types";
 import { toHex } from "viem";
 
 /**
@@ -52,4 +53,63 @@ export function createNonce(): `0x${string}` {
 export function createPermit2Nonce(): string {
   const randomBytes = getCrypto().getRandomValues(new Uint8Array(32));
   return BigInt(toHex(randomBytes)).toString();
+}
+
+/**
+ * Bounds error text sourced from RPC/transport failures (e.g. a waitForTransactionReceipt
+ * error) before it is placed in a settle/verify error message. Matches the truncation length
+ * used by the Go and Python SDKs so wire behavior is consistent across languages.
+ */
+export const MAX_ERROR_MESSAGE_LENGTH = 500;
+
+/**
+ * Bounds raw error text (e.g. from an RPC client) before it is placed in a settle/verify
+ * errorMessage. RPC/transport errors can carry node URLs, request bodies, or other verbose
+ * data that should not be echoed to callers unbounded.
+ *
+ * @param message - Raw error text to bound.
+ * @returns `message`, truncated to {@link MAX_ERROR_MESSAGE_LENGTH} characters.
+ */
+export function truncateErrorMessage(message: string): string {
+  return message.slice(0, MAX_ERROR_MESSAGE_LENGTH);
+}
+
+/**
+ * Last hash from a two-request extension-signer broadcast (e.g. approve + settle/deposit).
+ * Conforming signers return one hash (atomic bundle) or two (sequential); any other
+ * count means a partial execution.
+ *
+ * @param txHashes - Hashes returned by the signer for the two-request broadcast
+ * @returns The final transaction hash, or undefined if the hash count is invalid
+ */
+export function finalHashFromTwoRequestSend(txHashes: readonly string[]): string | undefined {
+  if (txHashes.length !== 1 && txHashes.length !== 2) {
+    return undefined;
+  }
+  return txHashes[txHashes.length - 1];
+}
+
+/**
+ * Terminal failure when a signer reports success without a usable transaction hash.
+ *
+ * @param tx - Value returned in place of a valid transaction hash
+ * @param errorReason - Scheme/action-specific terminal error reason
+ * @param network - Network the transaction was broadcast to
+ * @param payer - Payer address, when known
+ * @returns Failed {@link SettleResponse} with no transaction hash
+ */
+export function invalidBroadcastHashResponse(
+  tx: unknown,
+  errorReason: string,
+  network: Network,
+  payer?: string,
+): SettleResponse {
+  return {
+    success: false,
+    errorReason,
+    errorMessage: `signer returned an invalid transaction hash: ${typeof tx === "string" ? tx : JSON.stringify(tx)}`,
+    transaction: "",
+    network,
+    payer,
+  };
 }

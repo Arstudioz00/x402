@@ -23,9 +23,15 @@ from .....schemas import (
 from ...constants import TX_STATUS_SUCCESS
 from ...erc6492 import has_deployment_info, parse_erc6492_signature
 from ...multicall import MulticallCall, multicall
+from ...settle_receipt import wait_for_receipt_and_build_response
 from ...signer import FacilitatorEvmSigner
 from ...types import ERC6492SignatureData
-from ...utils import bytes_to_hex, get_evm_chain_id
+from ...utils import (
+    bytes_to_hex,
+    final_hash_from_two_request_send,
+    get_evm_chain_id,
+    truncate_error_message,
+)
 from ..abi import BATCH_SETTLEMENT_ABI, ERC20_BALANCE_OF_ABI
 from ..constants import BATCH_SETTLEMENT_ADDRESS
 from ..errors import (
@@ -157,7 +163,7 @@ def verify_deposit(
             return VerifyResponse(
                 is_valid=False,
                 invalid_reason=ERR_DEPOSIT_SIMULATION_FAILED,
-                invalid_message=str(e)[:500],
+                invalid_message=truncate_error_message(str(e)),
                 payer=payer,
             )
 
@@ -204,6 +210,7 @@ def settle_deposit(
             payer=verified.payer,
         )
 
+    receipt_waiter = signer
     try:
         execution = _resolve_deposit_execution(signer, payment, payload, requirements, context)
         if isinstance(execution, VerifyResponse):
@@ -228,6 +235,14 @@ def settle_deposit(
             if deploy_err is not None:
                 return deploy_err
 
+        # Set when the extension signer returned a single hash for the two-request
+        # (approve + deposit) send. A single hash is documented to mean the signer
+        # executed both atomically as a bundle, but a non-conforming signer could
+        # return one hash after only broadcasting the approve. A successful receipt
+        # for that hash only proves *some* transaction didn't revert, not that the
+        # deposit call ran, so this case must confirm the deposit landed onchain
+        # (via the balance check in _build_deposit_success) before reporting success.
+        unconfirmed_bundle_hash = False
         if execution.kind == "erc20Approval":
             assert execution.extension_signer is not None
             assert execution.signed_transaction is not None
@@ -235,7 +250,14 @@ def settle_deposit(
             results = execution.extension_signer.send_transactions(
                 [execution.signed_transaction, deposit_call]
             )
-            tx = results[1]
+            tx = final_hash_from_two_request_send(results)
+            if tx is None:
+                raise RuntimeError(
+                    "expected 1 (atomic bundle) or 2 (sequential) tx hashes from "
+                    f"extension signer, got {len(results)}"
+                )
+            unconfirmed_bundle_hash = len(results) == 1
+            receipt_waiter = execution.extension_signer
         else:
             tx = signer.write_contract(
                 to_checksum_address(BATCH_SETTLEMENT_ADDRESS),
@@ -248,61 +270,85 @@ def settle_deposit(
                 data_suffix=data_suffix,
             )
 
-        receipt = signer.wait_for_transaction_receipt(tx)
-        if receipt.status != TX_STATUS_SUCCESS:
+        def _build_deposit_success(_receipt):
+            verified_extra = verified.extra or {}
+            optimistic = {
+                "channelState": {
+                    "channelId": voucher.channel_id,
+                    "balance": str(
+                        int(str(verified_extra.get("balance", "0"))) + int(deposit.amount)
+                    ),
+                    "totalClaimed": str(verified_extra.get("totalClaimed", "0")),
+                    "withdrawRequestedAt": int(verified_extra.get("withdrawRequestedAt", 0)),
+                    "refundNonce": str(verified_extra.get("refundNonce", "0")),
+                }
+            }
+
+            expected_min_balance = int(optimistic["channelState"]["balance"])
+            deadline = time.time() + 2.0
+            # True only when a read *succeeds* and definitively shows the deposit
+            # missing — distinct from a read error (e.g. RPC flake), which is
+            # tolerated below via the optimistic fallback since the bundle's own
+            # receipt already confirmed success.
+            balance_read_without_confirmation = False
+            try:
+                post_state = read_channel_state(signer, voucher.channel_id)
+                while post_state.balance < expected_min_balance and time.time() < deadline:
+                    time.sleep(0.15)
+                    post_state = read_channel_state(signer, voucher.channel_id)
+
+                if post_state.balance >= expected_min_balance:
+                    extra = {
+                        "channelState": {
+                            "channelId": voucher.channel_id,
+                            "balance": str(post_state.balance),
+                            "totalClaimed": str(post_state.total_claimed),
+                            "withdrawRequestedAt": post_state.withdraw_requested_at,
+                            "refundNonce": str(post_state.refund_nonce),
+                        }
+                    }
+                else:
+                    balance_read_without_confirmation = True
+                    extra = optimistic
+            except Exception:
+                extra = optimistic
+
+            if unconfirmed_bundle_hash and balance_read_without_confirmation:
+                return SettleResponse(
+                    success=False,
+                    error_reason=ERR_DEPOSIT_TRANSACTION_FAILED,
+                    error_message=(
+                        "extension signer returned a single transaction hash for the "
+                        "erc20 approval + deposit bundle, but the resulting channel "
+                        "balance does not reflect the deposit"
+                    ),
+                    transaction=tx,
+                    network=network,
+                    payer=payer,
+                )
+
             return SettleResponse(
-                success=False,
-                error_reason=ERR_DEPOSIT_TRANSACTION_FAILED,
-                error_message=f"transaction reverted (receipt status {receipt.status})",
+                success=True,
                 transaction=tx,
                 network=network,
                 payer=payer,
+                amount=deposit.amount,
+                extra=extra,
             )
 
-        verified_extra = verified.extra or {}
-        optimistic = {
-            "channelState": {
-                "channelId": voucher.channel_id,
-                "balance": str(int(str(verified_extra.get("balance", "0"))) + int(deposit.amount)),
-                "totalClaimed": str(verified_extra.get("totalClaimed", "0")),
-                "withdrawRequestedAt": int(verified_extra.get("withdrawRequestedAt", 0)),
-                "refundNonce": str(verified_extra.get("refundNonce", "0")),
-            }
-        }
-
-        expected_min_balance = int(optimistic["channelState"]["balance"])
-        deadline = time.time() + 2.0
-        post_state = read_channel_state(signer, voucher.channel_id)
-        while post_state.balance < expected_min_balance and time.time() < deadline:
-            time.sleep(0.15)
-            post_state = read_channel_state(signer, voucher.channel_id)
-
-        if post_state.balance >= expected_min_balance:
-            extra = {
-                "channelState": {
-                    "channelId": voucher.channel_id,
-                    "balance": str(post_state.balance),
-                    "totalClaimed": str(post_state.total_claimed),
-                    "withdrawRequestedAt": post_state.withdraw_requested_at,
-                    "refundNonce": str(post_state.refund_nonce),
-                }
-            }
-        else:
-            extra = optimistic
-
-        return SettleResponse(
-            success=True,
-            transaction=tx,
-            network=network,
-            payer=payer,
-            amount=deposit.amount,
-            extra=extra,
+        return wait_for_receipt_and_build_response(
+            receipt_waiter,
+            tx,
+            network,
+            payer,
+            failed_reason=ERR_DEPOSIT_TRANSACTION_FAILED,
+            on_success=_build_deposit_success,
         )
     except Exception as e:
         return SettleResponse(
             success=False,
             error_reason=ERR_DEPOSIT_TRANSACTION_FAILED,
-            error_message=str(e)[:500],
+            error_message=truncate_error_message(str(e)),
             transaction="",
             network=network,
             payer=payer,
@@ -399,7 +445,7 @@ def _deploy_erc3009_counterfactual_if_needed(
         return SettleResponse(
             success=False,
             error_reason=ERR_SMART_WALLET_DEPLOYMENT_FAILED,
-            error_message=str(e)[:500],
+            error_message=truncate_error_message(str(e)),
             transaction="",
             network=network,
             payer=payer,

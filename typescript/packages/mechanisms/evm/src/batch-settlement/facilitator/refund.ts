@@ -11,6 +11,8 @@ import { BATCH_SETTLEMENT_ADDRESS } from "../constants";
 import { computeChannelId } from "../utils";
 import { signClaimBatch, signRefund } from "../authorizerSigner";
 import * as Errors from "../errors";
+import { truncateErrorMessage } from "../../utils";
+import { waitAndReturnSettleResponse } from "../../shared/settleReceipt";
 import { buildVoucherClaimArgs } from "./claim";
 import { readChannelState, toContractChannelConfig } from "./utils";
 
@@ -345,39 +347,33 @@ export async function executeRefundWithSignature(
       });
     }
 
-    const receipt = await signer.waitForTransactionReceipt({ hash: tx });
-    if (receipt.status !== "success") {
-      return {
-        success: false,
-        errorReason: Errors.ErrRefundTransactionFailed,
-        errorMessage: `transaction reverted (receipt status ${receipt.status})`,
-        transaction: tx,
-        network,
-      };
-    }
+    return waitAndReturnSettleResponse(signer, tx, network, payload.channelConfig.payer, {
+      failedStatusReason: Errors.ErrRefundTransactionFailed,
+      onSuccess: async () => {
+        const postState =
+          preState && preState.withdrawRequestedAt !== 0
+            ? await readPostRefundState(signer, channelId, payload.refundNonce)
+            : null;
+        const refundDetails =
+          preState && postState
+            ? buildRefundExtraFromPostState(channelId, preState, postState)
+            : buildRefundExtra(payload, channelId, preState);
 
-    const postState =
-      preState && preState.withdrawRequestedAt !== 0
-        ? await readPostRefundState(signer, channelId, payload.refundNonce)
-        : null;
-    const refundDetails =
-      preState && postState
-        ? buildRefundExtraFromPostState(channelId, preState, postState)
-        : buildRefundExtra(payload, channelId, preState);
-
-    return {
-      success: true,
-      transaction: tx,
-      network,
-      payer: payload.channelConfig.payer,
-      amount: refundDetails.amount,
-      extra: refundDetails.extra,
-    };
+        return {
+          success: true,
+          transaction: tx,
+          network,
+          payer: payload.channelConfig.payer,
+          amount: refundDetails.amount,
+          extra: refundDetails.extra,
+        };
+      },
+    });
   } catch (e) {
     return {
       success: false,
       errorReason: Errors.ErrRefundTransactionFailed,
-      errorMessage: e instanceof Error ? e.message : String(e),
+      errorMessage: truncateErrorMessage(e instanceof Error ? e.message : String(e)),
       transaction: "",
       network,
     };

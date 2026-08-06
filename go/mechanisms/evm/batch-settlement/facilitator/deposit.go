@@ -390,7 +390,19 @@ func SettleDeposit(
 	//   erc20Approval → broadcast pre-signed approve() then deposit() via the
 	//                   facilitator extension signer's SendTransactions.
 	//   else          → single deposit() write through the facilitator signer.
-	var txHash string
+	var (
+		txHash            string
+		receiptWaitSigner = signer
+		// unconfirmedBundleHash is set when the extension signer returned a single
+		// hash for the two-request (approve + deposit) send. A single hash is
+		// documented to mean the signer executed both atomically as a bundle, but a
+		// non-conforming signer could return one hash after only broadcasting the
+		// approve. A successful receipt for that hash only proves *some*
+		// transaction didn't revert, not that the deposit call ran — so this case
+		// must not report success without confirming the deposit landed onchain
+		// (see the balance check below).
+		unconfirmedBundleHash bool
+	)
 	if permit2Branch != nil && permit2Branch.kind == permit2BranchErc20Approval {
 		settleCall := erc20approvalgassponsor.WriteContractCall{
 			Address:    batchsettlement.BatchSettlementAddress,
@@ -407,13 +419,13 @@ func SettleDeposit(
 			return nil, x402.NewSettleError(ErrErc20ApprovalBroadcastFailed, "", network, config.Payer,
 				fmt.Sprintf("erc20 approval + deposit send failed: %s", sendErr))
 		}
-		if len(txHashes) < 2 {
+		var ok bool
+		if txHash, ok = evm.FinalHashFromTwoRequestSend(txHashes); !ok {
 			return nil, x402.NewSettleError(ErrDepositTransactionFailed, "", network, config.Payer,
-				fmt.Sprintf("expected 2 tx hashes from extension signer, got %d", len(txHashes)))
+				fmt.Sprintf("expected 1 (atomic bundle) or 2 (sequential) tx hashes from extension signer, got %d", len(txHashes)))
 		}
-		// The deposit tx is the second; this is what we wait on and report
-		// back as the settlement transaction.
-		txHash = txHashes[1]
+		unconfirmedBundleHash = len(txHashes) == 1
+		receiptWaitSigner = permit2Branch.extensionSigner
 	} else {
 		txHash, err = signer.WriteContract(
 			ctx,
@@ -432,15 +444,9 @@ func SettleDeposit(
 		}
 	}
 
-	// Wait for receipt
-	receipt, err := signer.WaitForTransactionReceipt(ctx, txHash)
-	if err != nil {
-		return nil, x402.NewSettleError(ErrWaitForReceipt, txHash, network, config.Payer,
-			fmt.Sprintf("failed waiting for deposit receipt: %s", err))
-	}
-	if receipt.Status != evm.TxStatusSuccess {
-		return nil, x402.NewSettleError(ErrTransactionReverted, txHash, network, config.Payer,
-			"deposit transaction reverted")
+	if _, err := evm.WaitForSettleReceipt(ctx, receiptWaitSigner, txHash, config.Payer, network,
+		ErrDepositTransactionFailed, ErrTransactionReverted); err != nil {
+		return nil, err
 	}
 
 	// Optimistic post-deposit extra (fallback if RPC hasn't caught up to
@@ -461,17 +467,28 @@ func SettleDeposit(
 	// verify reads are guaranteed to see this balance.
 	expectedMinBalance := new(big.Int).Set(optimisticBalance)
 	deadline := time.Now().Add(2 * time.Second)
-	postState, _ := ReadChannelState(ctx, signer, payload.Voucher.ChannelId)
+	postState, readErr := ReadChannelState(ctx, signer, payload.Voucher.ChannelId)
 	for postState == nil || postState.Balance == nil || postState.Balance.Cmp(expectedMinBalance) < 0 {
 		if time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(150 * time.Millisecond)
-		postState, _ = ReadChannelState(ctx, signer, payload.Voucher.ChannelId)
+		postState, readErr = ReadChannelState(ctx, signer, payload.Voucher.ChannelId)
+	}
+
+	balanceConfirmed := postState != nil && postState.Balance != nil && postState.Balance.Cmp(expectedMinBalance) >= 0
+	// A definitive (non-error) read that still shows the deposit missing is a real
+	// signal the bundle only broadcast the approve, distinct from an RPC read error
+	// (which we tolerate below via the optimistic fallback, since the deposit's own
+	// receipt already confirmed success in that case).
+	if unconfirmedBundleHash && !balanceConfirmed && readErr == nil {
+		return nil, x402.NewSettleError(ErrDepositTransactionFailed, txHash, network, config.Payer,
+			"extension signer returned a single transaction hash for the erc20 approval + deposit "+
+				"bundle, but the resulting channel balance does not reflect the deposit")
 	}
 
 	finalState := optimisticState
-	if postState != nil && postState.Balance != nil && postState.Balance.Cmp(expectedMinBalance) >= 0 {
+	if balanceConfirmed {
 		finalState = postState
 	}
 

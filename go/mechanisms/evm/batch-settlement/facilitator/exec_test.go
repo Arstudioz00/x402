@@ -14,6 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 
 	x402 "github.com/x402-foundation/x402/go/v2"
+	"github.com/x402-foundation/x402/go/v2/extensions/erc20approvalgassponsor"
 	"github.com/x402-foundation/x402/go/v2/mechanisms/evm"
 	batchsettlement "github.com/x402-foundation/x402/go/v2/mechanisms/evm/batch-settlement"
 	bsclient "github.com/x402-foundation/x402/go/v2/mechanisms/evm/batch-settlement/client"
@@ -93,6 +94,38 @@ func TestExecuteClaimWithSignature_SimulationFailed(t *testing.T) {
 	}
 	if resp.Success || resp.ErrorReason != ErrClaimSimulationFailed {
 		t.Fatalf("got %+v", resp)
+	}
+}
+
+func TestExecuteClaimWithSignature_ReceiptWaitFailureReturnsSettlementPending(t *testing.T) {
+	claim := sampleClaim()
+	claim.Voucher.Channel.ReceiverAuthorizer = "0xauthorizer"
+	pendingTxHash := "0x" + strings.Repeat("cd", 32)
+
+	signer := &fakeFacilitatorSigner{
+		addresses: []string{"0xfacilitator"},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			return nil, nil
+		},
+		writeContract: func(functionName string, _ ...interface{}) (string, error) {
+			return pendingTxHash, nil
+		},
+		waitForReceipt: func(txHash string) (*evm.TransactionReceipt, error) {
+			return nil, errors.New("rpc: timeout waiting for receipt")
+		},
+	}
+	payload := &batchsettlement.BatchSettlementClaimPayload{Claims: []batchsettlement.BatchSettlementVoucherClaim{claim}}
+
+	_, err := ExecuteClaimWithSignature(
+		context.Background(), signer, payload, reqsFor(testNetwork), &fakeAuthorizerSigner{addr: "0xauthorizer"}, nil,
+	)
+
+	var se *x402.SettleError
+	if !errors.As(err, &se) || se.ErrorReason != ErrSettlementPending {
+		t.Fatalf("got err = %v", err)
+	}
+	if se.Transaction != pendingTxHash {
+		t.Fatalf("transaction = %q, want %q", se.Transaction, pendingTxHash)
 	}
 }
 
@@ -285,6 +318,74 @@ func TestExecuteSettle_NothingToSettle(t *testing.T) {
 	}
 }
 
+func TestExecuteSettle_ReceiptWaitFailureReturnsSettlementPending(t *testing.T) {
+	pendingTxHash := "0x" + strings.Repeat("cd", 32)
+	signer := &fakeFacilitatorSigner{
+		addresses: []string{"0xfacilitator"},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			if functionName == "receivers" {
+				return []interface{}{big.NewInt(2500), big.NewInt(0)}, nil
+			}
+			return nil, nil
+		},
+		writeContract: func(functionName string, _ ...interface{}) (string, error) {
+			return pendingTxHash, nil
+		},
+		waitForReceipt: func(txHash string) (*evm.TransactionReceipt, error) {
+			return nil, errors.New("rpc: timeout waiting for receipt")
+		},
+	}
+	payload := &batchsettlement.BatchSettlementSettlePayload{
+		Type:     "settle",
+		Receiver: "0x3333333333333333333333333333333333333333",
+		Token:    "0x5555555555555555555555555555555555555555",
+	}
+
+	_, err := ExecuteSettle(context.Background(), signer, payload, reqsFor(testNetwork), nil)
+
+	var se *x402.SettleError
+	if !errors.As(err, &se) || se.ErrorReason != ErrSettlementPending {
+		t.Fatalf("got err = %v", err)
+	}
+	if se.Transaction != pendingTxHash {
+		t.Fatalf("transaction = %q, want %q", se.Transaction, pendingTxHash)
+	}
+}
+
+func TestExecuteSettle_InvalidBroadcastHashIsTerminal(t *testing.T) {
+	signer := &fakeFacilitatorSigner{
+		addresses: []string{"0xfacilitator"},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			if functionName == "receivers" {
+				return []interface{}{big.NewInt(2500), big.NewInt(0)}, nil
+			}
+			return nil, nil
+		},
+		writeContract: func(functionName string, _ ...interface{}) (string, error) {
+			return "0xnothash", nil
+		},
+		waitForReceipt: func(txHash string) (*evm.TransactionReceipt, error) {
+			t.Fatal("must not wait on an invalid transaction hash")
+			return nil, nil
+		},
+	}
+	payload := &batchsettlement.BatchSettlementSettlePayload{
+		Type:     "settle",
+		Receiver: "0x3333333333333333333333333333333333333333",
+		Token:    "0x5555555555555555555555555555555555555555",
+	}
+
+	_, err := ExecuteSettle(context.Background(), signer, payload, reqsFor(testNetwork), nil)
+
+	var se *x402.SettleError
+	if !errors.As(err, &se) || se.ErrorReason != ErrSettleTransactionFailed {
+		t.Fatalf("got err = %v", err)
+	}
+	if se.Transaction != "" {
+		t.Fatalf("transaction = %q, want empty", se.Transaction)
+	}
+}
+
 // ----- SettleDeposit -----
 
 func TestSettleDeposit_BadAmount(t *testing.T) {
@@ -395,6 +496,187 @@ func TestSettleDeposit_PostReceiptBalanceNotDoubled(t *testing.T) {
 	}
 	if tryAggregateCalls < 2 {
 		t.Fatalf("tryAggregateCalls = %d, want at least pre-submit + post-receipt", tryAggregateCalls)
+	}
+}
+
+type singleHashExtensionSigner struct {
+	*fakeFacilitatorSigner
+	txHash string
+	sent   bool
+}
+
+func (s *singleHashExtensionSigner) SendTransactions(_ context.Context, _ []erc20approvalgassponsor.TransactionRequest) ([]string, error) {
+	s.sent = true
+	return []string{s.txHash}, nil
+}
+
+func TestSettleDeposit_Erc20ApprovalAcceptsSingleExtensionHash(t *testing.T) {
+	const txHash = "0x" + "abababababababababababababababababababababababababababababababab"
+	extensionSigner := &singleHashExtensionSigner{
+		fakeFacilitatorSigner: &fakeFacilitatorSigner{
+			waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+				return &evm.TransactionReceipt{Status: evm.TxStatusSuccess, TxHash: gotTxHash}, nil
+			},
+		},
+		txHash: txHash,
+	}
+	signer := &fakeFacilitatorSigner{
+		waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+			return nil, errors.New("base signer must not wait for extension transaction")
+		},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			if functionName != evm.FunctionTryAggregate {
+				return nil, errors.New("unexpected rpc")
+			}
+			balance := big.NewInt(0)
+			if extensionSigner.sent {
+				balance.SetInt64(1000)
+			}
+			return multicallChannelStateResult(t, balance, big.NewInt(0), 0, big.NewInt(0)), nil
+		},
+	}
+	fctx := x402.NewFacilitatorContext(map[string]x402.FacilitatorExtension{
+		erc20approvalgassponsor.ERC20ApprovalGasSponsoring.Key(): &erc20approvalgassponsor.Erc20ApprovalFacilitatorExtension{
+			Signer: extensionSigner,
+		},
+	})
+	payload := &batchsettlement.BatchSettlementDepositPayload{
+		Type:          "deposit",
+		ChannelConfig: goodPermit2Config(),
+		Voucher: batchsettlement.BatchSettlementVoucherFields{
+			ChannelId: testPermit2ChannelId,
+		},
+		Deposit: batchsettlement.BatchSettlementDepositData{
+			Amount: "1000",
+			Authorization: batchsettlement.BatchSettlementDepositAuthorization{
+				Permit2Authorization: goodPermit2Auth(),
+			},
+		},
+	}
+
+	resp, err := SettleDeposit(
+		context.Background(), signer, payload, reqsFor(testNetwork),
+		extensionsWithErc20Approval(goodErc20ApprovalInfo()), fctx, nil, nil,
+	)
+	if err != nil {
+		t.Fatalf("SettleDeposit: %v", err)
+	}
+	if resp.Transaction != txHash {
+		t.Fatalf("transaction = %q, want %q", resp.Transaction, txHash)
+	}
+}
+
+// TestSettleDeposit_Erc20ApprovalSingleHashWithoutBalanceIncreaseFails pins that a
+// single extension-signer hash is not blindly trusted as an atomic bundle. If the
+// hash's receipt succeeds (e.g. because it is only the approve transaction from a
+// non-conforming sequential signer) but the channel balance never reflects the
+// deposit, settlement must fail rather than report success without funds moving.
+func TestSettleDeposit_Erc20ApprovalSingleHashWithoutBalanceIncreaseFails(t *testing.T) {
+	const txHash = "0x" + "abababababababababababababababababababababababababababababababab"
+	extensionSigner := &singleHashExtensionSigner{
+		fakeFacilitatorSigner: &fakeFacilitatorSigner{
+			waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+				return &evm.TransactionReceipt{Status: evm.TxStatusSuccess, TxHash: gotTxHash}, nil
+			},
+		},
+		txHash: txHash,
+	}
+	signer := &fakeFacilitatorSigner{
+		waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+			return nil, errors.New("base signer must not wait for extension transaction")
+		},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			if functionName != evm.FunctionTryAggregate {
+				return nil, errors.New("unexpected rpc")
+			}
+			// Balance never reflects the deposit, e.g. because the single hash
+			// only broadcast the approve and the deposit call never ran.
+			return multicallChannelStateResult(t, big.NewInt(0), big.NewInt(0), 0, big.NewInt(0)), nil
+		},
+	}
+	fctx := x402.NewFacilitatorContext(map[string]x402.FacilitatorExtension{
+		erc20approvalgassponsor.ERC20ApprovalGasSponsoring.Key(): &erc20approvalgassponsor.Erc20ApprovalFacilitatorExtension{
+			Signer: extensionSigner,
+		},
+	})
+	payload := &batchsettlement.BatchSettlementDepositPayload{
+		Type:          "deposit",
+		ChannelConfig: goodPermit2Config(),
+		Voucher: batchsettlement.BatchSettlementVoucherFields{
+			ChannelId: testPermit2ChannelId,
+		},
+		Deposit: batchsettlement.BatchSettlementDepositData{
+			Amount: "1000",
+			Authorization: batchsettlement.BatchSettlementDepositAuthorization{
+				Permit2Authorization: goodPermit2Auth(),
+			},
+		},
+	}
+
+	_, err := SettleDeposit(
+		context.Background(), signer, payload, reqsFor(testNetwork),
+		extensionsWithErc20Approval(goodErc20ApprovalInfo()), fctx, nil, nil,
+	)
+	var se *x402.SettleError
+	if !errors.As(err, &se) || se.ErrorReason != ErrDepositTransactionFailed {
+		t.Fatalf("got err = %v, want ErrDepositTransactionFailed", err)
+	}
+}
+
+// TestSettleDeposit_Erc20ApprovalSingleHashWithReadErrorKeepsOptimisticSuccess pins
+// that a single extension-signer hash is only rejected when the post-deposit balance
+// read *succeeds* and definitively shows the deposit missing. A read error (e.g. RPC
+// flake) after a receipt that already confirmed success must not be treated the same
+// as evidence the deposit failed — this mirrors the base-signer optimistic fallback.
+func TestSettleDeposit_Erc20ApprovalSingleHashWithReadErrorKeepsOptimisticSuccess(t *testing.T) {
+	const txHash = "0x" + "abababababababababababababababababababababababababababababababab"
+	extensionSigner := &singleHashExtensionSigner{
+		fakeFacilitatorSigner: &fakeFacilitatorSigner{
+			waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+				return &evm.TransactionReceipt{Status: evm.TxStatusSuccess, TxHash: gotTxHash}, nil
+			},
+		},
+		txHash: txHash,
+	}
+	signer := &fakeFacilitatorSigner{
+		waitForReceipt: func(gotTxHash string) (*evm.TransactionReceipt, error) {
+			return nil, errors.New("base signer must not wait for extension transaction")
+		},
+		readContract: func(functionName string, _ ...interface{}) (interface{}, error) {
+			if functionName != evm.FunctionTryAggregate {
+				return nil, errors.New("unexpected rpc")
+			}
+			return nil, errors.New("rpc: channel state unavailable")
+		},
+	}
+	fctx := x402.NewFacilitatorContext(map[string]x402.FacilitatorExtension{
+		erc20approvalgassponsor.ERC20ApprovalGasSponsoring.Key(): &erc20approvalgassponsor.Erc20ApprovalFacilitatorExtension{
+			Signer: extensionSigner,
+		},
+	})
+	payload := &batchsettlement.BatchSettlementDepositPayload{
+		Type:          "deposit",
+		ChannelConfig: goodPermit2Config(),
+		Voucher: batchsettlement.BatchSettlementVoucherFields{
+			ChannelId: testPermit2ChannelId,
+		},
+		Deposit: batchsettlement.BatchSettlementDepositData{
+			Amount: "1000",
+			Authorization: batchsettlement.BatchSettlementDepositAuthorization{
+				Permit2Authorization: goodPermit2Auth(),
+			},
+		},
+	}
+
+	resp, err := SettleDeposit(
+		context.Background(), signer, payload, reqsFor(testNetwork),
+		extensionsWithErc20Approval(goodErc20ApprovalInfo()), fctx, nil, nil,
+	)
+	if err != nil {
+		t.Fatalf("SettleDeposit: %v", err)
+	}
+	if resp.Transaction != txHash {
+		t.Fatalf("transaction = %q, want %q", resp.Transaction, txHash)
 	}
 }
 
